@@ -29,7 +29,8 @@ const CARTAS = {
   CC: '',                        // copia de cada carta (p.ej. 'directortransporte@specialcar.com.co'); vacío = sin copia
   COMPARTIR_ENLACE: true,        // el PDF queda visible para quien tenga el enlace (lo necesita el WhatsApp)
   MARCAR_NOTIFICADO: true,       // la placa pasa a estado "Notificado" si estaba "Activo"
-  SEGUNDOS_MAX: 240              // cada llamada procesa cartas hasta este tiempo; la app pide el resto
+  SEGUNDOS_MAX: 240,             // cada llamada procesa cartas hasta este tiempo; la app pide el resto
+  MAX_LINEAS_EN_BLANCO: 2        // Google Docs ocupa un poco más que Word: se compactan las líneas vacías seguidas para que la carta no pase a otra hoja
 };
 
 // ---------- Empresa <-> plantilla ----------
@@ -75,7 +76,7 @@ function plantillas_() {
 function docPlantilla_(f) {
   if (f.getMimeType() === MimeType.GOOGLE_DOCS) return f.getId();
   const props = PropertiesService.getScriptProperties();
-  const clave = 'PLANTILLA_' + f.getId(), marca = String(f.getLastUpdated().getTime());
+  const clave = 'PLANTILLA2_' + f.getId(), marca = String(f.getLastUpdated().getTime()) + '-' + CARTAS.MAX_LINEAS_EN_BLANCO;
   const guardado = String(props.getProperty(clave) || '').split('|');
   if (guardado[0] === marca && guardado[1]) {
     try { if (!DriveApp.getFileById(guardado[1]).isTrashed()) return guardado[1]; } catch (e) {}
@@ -92,12 +93,35 @@ function docPlantilla_(f) {
     });
     if (r.getResponseCode() !== 200) throw new Error('No se pudo convertir la plantilla ' + f.getName() + ' (' + r.getResponseCode() + ')');
     const id = JSON.parse(r.getContentText()).id;
+    try { compactarLineasEnBlanco_(id); } catch (e) { console.warn('No se pudieron compactar las líneas en blanco de ' + f.getName(), e); }
     if (guardado[1]) { try { DriveApp.getFileById(guardado[1]).setTrashed(true); } catch (e) {} }
     props.setProperty(clave, marca + '|' + id);
     return id;
   } finally { tmp.setTrashed(true); }
 }
 
+/** Deja como máximo CARTAS.MAX_LINEAS_EN_BLANCO párrafos vacíos seguidos en el cuerpo. */
+function compactarLineasEnBlanco_(docId) {
+  const max = CARTAS.MAX_LINEAS_EN_BLANCO;
+  if (!(max >= 0)) return 0;
+  const doc = DocumentApp.openById(docId), body = doc.getBody();
+  const vacio = el => {
+    if (el.getType() !== DocumentApp.ElementType.PARAGRAPH && el.getType() !== DocumentApp.ElementType.LIST_ITEM) return false;
+    if (el.getText().trim() !== '') return false;
+    for (let i = 0; i < el.getNumChildren(); i++) if (el.getChild(i).getType() !== DocumentApp.ElementType.TEXT) return false;   // imágenes, saltos, etc.
+    return true;
+  };
+  let seguidos = 0, quitados = 0;
+  for (let i = 0; i < body.getNumChildren(); i++) {
+    const el = body.getChild(i);
+    if (vacio(el)) {
+      seguidos++;
+      if (seguidos > max && i < body.getNumChildren() - 1) { body.removeChild(el); i--; quitados++; }
+    } else seguidos = 0;
+  }
+  doc.saveAndClose();
+  return quitados;
+}
 /** Quita los MERGEFIELD (dejando su texto «Campo») y el origen de datos de la combinación. */
 function normalizarDocx_(blob) {
   const partes = Utilities.unzip(blob.setContentType('application/zip'));
