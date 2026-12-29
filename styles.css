@@ -383,3 +383,8 @@ details summary{cursor:pointer;margin-top:4px}
 #modalCarteraFooter .btn-wa{border:none;border-radius:8px;padding:8px 14px;font-weight:600;cursor:pointer}
 #modalCarteraFooter .btn-wa:disabled{opacity:.5;cursor:default}
 .cartas-tabla .btn-wa{white-space:nowrap;padding:4px 8px}
+.cartas-tipos{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.cartas-tipo{flex:1;min-width:180px;text-align:left;border:1.5px solid var(--g200,#e5e7eb);background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font:inherit;font-size:13px}
+.cartas-tipo span{display:block;font-size:11.5px;color:#6b7280;margin-top:2px}
+.cartas-tipo.activo{border-color:#1e3a5f;background:#eef3fa;box-shadow:inset 0 0 0 1px #1e3a5f}
+.cartas-tipo:disabled{opacity:.6;cursor:default}

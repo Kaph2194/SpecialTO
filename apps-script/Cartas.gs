@@ -24,11 +24,19 @@
 const CARTAS = {
   CARPETA_PLANTILLAS: 'SpecialCar Cartera - Plantillas de cartas',
   CARPETA_ENVIADAS: 'SpecialCar Cartera - Cartas enviadas',
-  TIPO: 'Preaviso de desvinculación',
-  ASUNTO: 'Preaviso de desvinculación – vehículo de placa {placa} – {empresa}',
+  // Tipos de carta. El nombre del Word en la carpeta de plantillas dice el tipo y la empresa:
+  //   PREAVISO DESVINCULACION <EMPRESA>.docx · AVISO DESVINCULACION <EMPRESA>.docx · TERMINACION MUTUO ACUERDO <EMPRESA>.docx
+  TIPOS: {
+    preaviso: { nombre: 'Preaviso de desvinculación', estado: 'notificado', asunto: 'Preaviso de desvinculación – vehículo de placa {placa} – {empresa}' },
+    aviso:    { nombre: 'Aviso de desvinculación', estado: 'desvinculacion', asunto: 'Aviso de desvinculación – vehículo de placa {placa} – {empresa}' },
+    mutuo:    { nombre: 'Terminación de mutuo acuerdo', estado: '', asunto: 'Terminación del contrato de vinculación por mutuo acuerdo – vehículo de placa {placa} – {empresa}',
+                pedirFirma: true }
+  },
+  // Dirección Territorial del Ministerio de Transporte de cada empresa («Territorial» en la carta de mutuo acuerdo)
+  TERRITORIAL: { specialcarpremium: 'Cesar' },
   CC: '',                        // copia de cada carta (p.ej. 'directortransporte@specialcar.com.co'); vacío = sin copia
   COMPARTIR_ENLACE: true,        // el PDF queda visible para quien tenga el enlace (lo necesita el WhatsApp)
-  MARCAR_NOTIFICADO: true,       // la placa pasa a estado "Notificado" si estaba "Activo"
+  CAMBIAR_ESTADO: true,          // preaviso: Activo -> Notificado; aviso: Activo/Notificado -> Desvinculación
   SEGUNDOS_MAX: 240,             // cada llamada procesa cartas hasta este tiempo; la app pide el resto
   MAX_LINEAS_EN_BLANCO: 2        // Google Docs ocupa un poco más que Word: se compactan las líneas vacías seguidas para que la carta no pase a otra hoja
 };
@@ -38,7 +46,7 @@ const CARTAS = {
 function claveEmpresa_(s) {
   return normalizar_(s)
     .replace(/\.(docx?|pdf)$/, '')
-    .replace(/preaviso|desvinculacion|plantilla|empresa de transporte/g, ' ')
+    .replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|plantilla|empresa de transporte/g, ' ')
     .replace(/(^|[^a-z])transport(e|es)?(?=[^a-z]|$)/g, ' ')
     .replace(/[^a-z]/g, '')
     .replace(/sas$/, '');
@@ -55,7 +63,16 @@ function carpetaPorNombre_(nombre, prop) {
 function carpetaPlantillas_() { return carpetaPorNombre_(CARTAS.CARPETA_PLANTILLAS, 'CARPETA_PLANTILLAS_ID'); }
 function carpetaEnviadas_() { return carpetaPorNombre_(CARTAS.CARPETA_ENVIADAS, 'CARPETA_CARTAS_ID'); }
 
-/** { clave: File } con la plantilla más reciente de cada empresa (Word o Google Docs). */
+/** Tipo de carta según el nombre del archivo (sin palabra de tipo = preaviso, como las primeras plantillas). */
+function tipoPlantilla_(nombre) {
+  const n = normalizar_(nombre).replace(/[^a-z]+/g, ' ');
+  if (/terminacion|mutuo/.test(n)) return 'mutuo';
+  if (/preaviso/.test(n)) return 'preaviso';
+  if (/(^| )aviso( |$)/.test(n)) return 'aviso';
+  return 'preaviso';
+}
+function tipoCarta_(t) { return CARTAS.TIPOS[t] ? t : 'preaviso'; }
+/** { 'tipo:empresa': File } con la plantilla más reciente de cada tipo y empresa (Word o Google Docs). */
 function plantillas_() {
   const out = {};
   const it = carpetaPlantillas_().getFiles();
@@ -63,8 +80,8 @@ function plantillas_() {
     const f = it.next();
     if (f.isTrashed()) continue;
     if (f.getMimeType() !== MimeType.GOOGLE_DOCS && !/\.docx$/i.test(f.getName())) continue;
-    const k = claveEmpresa_(f.getName());
-    if (k && (!out[k] || f.getLastUpdated() > out[k].getLastUpdated())) out[k] = f;
+    const e = claveEmpresa_(f.getName()), k = tipoPlantilla_(f.getName()) + ':' + e;
+    if (e && (!out[k] || f.getLastUpdated() > out[k].getLastUpdated())) out[k] = f;
   }
   return out;
 }
@@ -76,7 +93,7 @@ function plantillas_() {
 function docPlantilla_(f) {
   if (f.getMimeType() === MimeType.GOOGLE_DOCS) return f.getId();
   const props = PropertiesService.getScriptProperties();
-  const clave = 'PLANTILLA2_' + f.getId(), marca = String(f.getLastUpdated().getTime()) + '-' + CARTAS.MAX_LINEAS_EN_BLANCO;
+  const clave = 'PLANTILLA2_' + f.getId(), marca = String(f.getLastUpdated().getTime()) + '-' + CARTAS.MAX_LINEAS_EN_BLANCO + '-v3';
   const guardado = String(props.getProperty(clave) || '').split('|');
   if (guardado[0] === marca && guardado[1]) {
     try { if (!DriveApp.getFileById(guardado[1]).isTrashed()) return guardado[1]; } catch (e) {}
@@ -116,7 +133,9 @@ function compactarLineasEnBlanco_(docId) {
     const el = body.getChild(i);
     if (vacio(el)) {
       seguidos++;
-      if (seguidos > max && i < body.getNumChildren() - 1) { body.removeChild(el); i--; quitados++; }
+      if (seguidos > max && i < body.getNumChildren() - 1) { body.removeChild(el); i--; quitados++; continue; }
+      // las líneas vacías que quedan se hacen más bajas (en Google Docs ocupan más que en Word)
+      try { el.setSpacingBefore(0); el.setSpacingAfter(0); const a = {}; a[DocumentApp.Attribute.FONT_SIZE] = 7; el.setAttributes(a); } catch (e) {}
     } else seguidos = 0;
   }
   doc.saveAndClose();
@@ -187,8 +206,9 @@ function leerCartas_() {
   const n = h.getLastRow() - 1;
   if (n < 1) return [];
   const iso = v => v instanceof Date ? v.toISOString() : String(v || '');
+  const porNombre = {}; Object.keys(CARTAS.TIPOS).forEach(t => porNombre[CARTAS.TIPOS[t].nombre] = t);
   return h.getRange(2, 1, n, ENC_CARTAS.length).getValues().filter(f => f[0]).map(f => ({
-    id: String(f[0]), fecha: iso(f[1]), placa: String(f[2]).toUpperCase(), nombre: String(f[3] || ''), empresa: String(f[5] || ''), tipo: String(f[6] || ''),
+    id: String(f[0]), fecha: iso(f[1]), placa: String(f[2]).toUpperCase(), nombre: String(f[3] || ''), empresa: String(f[5] || ''), tipo: porNombre[String(f[6] || '')] || 'preaviso',
     direccion: String(f[7] || ''), ciudad: String(f[8] || ''), correo: String(f[9] || ''), enviadaCorreo: iso(f[10]), celular: String(f[11] || ''),
     whatsapp: iso(f[12]), pdf: String(f[13] || ''), valorDeuda: Number(f[14]) || 0, periodos: Number(f[15]) || 0, usuario: String(f[16] || '') }));
 }
@@ -198,17 +218,21 @@ function infoCartas_() {
   const pl = plantillas_(), plantillas = {};
   Object.keys(pl).forEach(k => plantillas[k] = pl[k].getName());
   return { ok: true, plantillas: plantillas, carpetaPlantillas: carpetaPlantillas_().getUrl(), carpetaEnviadas: carpetaEnviadas_().getUrl(),
-    contactos: contactosParque_(), cartas: leerCartas_(), tipo: CARTAS.TIPO, correoAutomatico: true };
+    contactos: contactosParque_(), cartas: leerCartas_(), tipos: Object.keys(CARTAS.TIPOS).map(t => ({ clave: t, nombre: CARTAS.TIPOS[t].nombre })),
+    territorial: CARTAS.TERRITORIAL };
 }
 
 // ---------- Generación y envío ----------
-function cuerpoCorreoCarta_(r) {
-  const p = 'margin:0 0 12px;font:14px/1.5 Arial,sans-serif;color:#1f2937';
+function cuerpoCorreoCarta_(r, tipo) {
+  const p = 'margin:0 0 12px;font:14px/1.5 Arial,sans-serif;color:#1f2937', t = CARTAS.TIPOS[tipo];
   return '<div style="max-width:620px">' +
     '<p style="' + p + '">Señor(a) <b>' + esc_(titulo_(r.nombre)) + '</b>,</p>' +
-    '<p style="' + p + '">Adjuntamos la comunicación de <b>' + esc_(CARTAS.TIPO.toLowerCase()) + '</b> del vehículo de placa <b>' + esc_(r.placa) + '</b>, emitida por <b>' + esc_(r.empresa) + '</b>.</p>' +
-    (r.valorVencido > 0 ? '<p style="' + p + '">Según nuestros registros, el vehículo presenta <b>' + (r.periodosVencidos || 0) + ' periodo(s) vencido(s)</b> por un valor de <b>' + cop_(r.valorVencido) + '</b>.</p>' : '') +
-    '<p style="' + p + '">Le solicitamos leer la carta adjunta y comunicarse con nosotros respondiendo este correo o al +57 601 5730521.</p>' +
+    (t.pedirFirma
+      ? '<p style="' + p + '">Adjuntamos el documento de <b>terminación del contrato de vinculación por mutuo acuerdo</b> del vehículo de placa <b>' + esc_(r.placa) + '</b> con <b>' + esc_(r.empresa) + '</b>, para radicar ante el Ministerio de Transporte.</p>' +
+        '<p style="' + p + '">Le solicitamos revisarlo, firmarlo y devolverlo respondiendo este correo, o acercarse a nuestras oficinas para la firma.</p>'
+      : '<p style="' + p + '">Adjuntamos la comunicación de <b>' + esc_(t.nombre.toLowerCase()) + '</b> del vehículo de placa <b>' + esc_(r.placa) + '</b>, emitida por <b>' + esc_(r.empresa) + '</b>.</p>' +
+        (r.valorVencido > 0 ? '<p style="' + p + '">Según nuestros registros, el vehículo presenta <b>' + (r.periodosVencidos || 0) + ' periodo(s) vencido(s)</b> por un valor de <b>' + cop_(r.valorVencido) + '</b>.</p>' : '') +
+        '<p style="' + p + '">Le solicitamos leer la carta adjunta y comunicarse con nosotros respondiendo este correo o al +57 601 5730521.</p>') +
     '<p style="' + p + '">Atentamente,<br><b>Área Jurídica</b><br>' + esc_(r.empresa) + '<br>' + CONFIG.CORREO_CARTERA + '</p></div>';
 }
 function reemplazarEnDoc_(doc, valores) {
@@ -222,14 +246,17 @@ function reemplazarEnDoc_(doc, valores) {
 }
 
 /** Crea el PDF de una placa. Devuelve { archivo (File), blob }. */
-function crearPdfCarta_(r, contacto, plantillaId) {
+function cedula_(s) { const d = String(s || '').replace(/\D/g, ''); return d ? d.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : String(s || ''); }
+function crearPdfCarta_(r, contacto, plantillaId, tipo) {
+  tipo = tipoCarta_(tipo);
   const enviadas = subcarpeta_(carpetaEnviadas_(), r.empresa || 'Sin empresa');
-  const nombre = CARTAS.TIPO + ' - ' + r.placa + ' - ' + titulo_(r.nombre) + ' - ' + hoyISO_();
+  const nombre = CARTAS.TIPOS[tipo].nombre + ' - ' + r.placa + ' - ' + titulo_(r.nombre) + ' - ' + hoyISO_();
   const copia = DriveApp.getFileById(plantillaId).makeCopy('tmp ' + nombre, enviadas);
   try {
     const doc = DocumentApp.openById(copia.getId());
     reemplazarEnDoc_(doc, { Fecha: fechaLarga_(), Propietario: String(r.nombre || '').toUpperCase(), Placa: r.placa,
-      Direccion: String(contacto.direccion || '').toUpperCase(), Ciudad: String(contacto.ciudad || '').toUpperCase() });
+      Direccion: String(contacto.direccion || '').toUpperCase(), Ciudad: String(contacto.ciudad || '').toUpperCase(),
+      Cedula: cedula_(r.identificacion), Territorial: CARTAS.TERRITORIAL[claveEmpresa_(r.empresa)] || '____________________' });
     doc.saveAndClose();
     const blob = copia.getAs('application/pdf').setName(nombre + '.pdf');
     const archivo = enviadas.createFile(blob);
@@ -239,7 +266,7 @@ function crearPdfCarta_(r, contacto, plantillaId) {
 }
 
 /**
- * p = { placas:[...], enviarCorreo:true|false, usuario }
+ * p = { placas:[...], tipo:'preaviso'|'aviso'|'mutuo', enviarCorreo:true|false, usuario }
  * Procesa en orden hasta SEGUNDOS_MAX y devuelve lo hecho y lo que quedó pendiente.
  */
 function generarCartas_(p) {
@@ -251,37 +278,40 @@ function generarCartas_(p) {
   const docs = {}, hechas = [], errores = [], pendientes = [];
   const h = hoja_('Cartas', ENC_CARTAS);
   const usuario = p.usuario || CONFIG.CORREO_CARTERA;
+  const tipo = tipoCarta_(p.tipo), T = CARTAS.TIPOS[tipo];
   placas.forEach(placa => {
     if (Date.now() - inicio > CARTAS.SEGUNDOS_MAX * 1000) { pendientes.push(placa); return; }
     try {
       const r = regs[placa];
       if (!r) throw new Error('no está en el reporte de cartera');
-      const k = claveEmpresa_(r.empresa);
-      if (!pl[k]) throw new Error('no hay plantilla para la empresa ' + r.empresa);
+      const k = tipo + ':' + claveEmpresa_(r.empresa);
+      if (!pl[k]) throw new Error('no hay plantilla de ' + T.nombre.toLowerCase() + ' para la empresa ' + r.empresa);
       if (!docs[k]) docs[k] = docPlantilla_(pl[k]);
       const c = contactos[placa] || {};
       const correo = correoValido_(r.correo) ? String(r.correo).trim() : correoValido_(c.correo) ? String(c.correo).trim() : '';
       const celular = String(r.celular || c.celular || '').trim();
-      const pdf = crearPdfCarta_(r, c, docs[k]);
+      const pdf = crearPdfCarta_(r, c, docs[k], tipo);
       let enviada = '';
       if (p.enviarCorreo && correo) {
-        const asunto = CARTAS.ASUNTO.replace('{placa}', r.placa).replace('{empresa}', r.empresa);
-        const op = { htmlBody: cuerpoCorreoCarta_(r), attachments: [pdf.blob], name: r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
+        const asunto = T.asunto.replace('{placa}', r.placa).replace('{empresa}', r.empresa);
+        const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [pdf.blob], name: r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
         if (CARTAS.CC) op.cc = CARTAS.CC;
-        MailApp.sendEmail(correo, asunto, 'Adjuntamos la comunicación de ' + CARTAS.TIPO.toLowerCase() + ' del vehículo ' + r.placa + '.', op);
+        MailApp.sendEmail(correo, asunto, 'Adjuntamos el documento de ' + T.nombre.toLowerCase() + ' del vehículo ' + r.placa + '.', op);
         enviada = new Date();
       }
       const id = 'CT' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       const url = pdf.archivo.getUrl();
-      h.appendRow([id, new Date(), placa, r.nombre, r.identificacion, r.empresa, CARTAS.TIPO, c.direccion || '', c.ciudad || '', correo, enviada, celular, '', url,
+      h.appendRow([id, new Date(), placa, r.nombre, r.identificacion, r.empresa, T.nombre, c.direccion || '', c.ciudad || '', correo, enviada, celular, '', url,
         Number(r.valorVencido) || 0, Number(r.periodosVencidos) || 0, usuario]);
       guardarGestion_({ id: 'GE' + id, fecha: new Date().toISOString(), placa: placa, nombre: r.nombre, empresa: r.empresa, medio: 'Notificación escrita',
         resultado: enviada ? 'Carta enviada por correo' : 'Carta generada', valorDeuda: r.valorVencido, periodos: r.periodosVencidos, usuario: usuario,
-        nota: CARTAS.TIPO + (enviada ? ' enviada a ' + correo : correo ? ' (sin enviar por correo)' : ' (el afiliado no tiene correo)') +
+        nota: T.nombre + (enviada ? ' enviada a ' + correo : correo ? ' (sin enviar por correo)' : ' (el afiliado no tiene correo)') +
           (c.direccion ? ' · Dirección: ' + c.direccion + (c.ciudad ? ', ' + c.ciudad : '') : ' · sin dirección en el parque automotor'),
         mensaje: 'Carta: ' + url });
-      if (CARTAS.MARCAR_NOTIFICADO && (!estados[placa] || estados[placa].estado === 'activo')) guardarEstadoPlaca_({ placa: placa, estado: 'notificado', usuario: usuario });
-      hechas.push({ id: id, placa: placa, pdf: url, correo: correo, enviadaCorreo: !!enviada, celular: celular, direccion: c.direccion || '', ciudad: c.ciudad || '' });
+      const estAct = (estados[placa] || {}).estado || 'activo';
+      if (CARTAS.CAMBIAR_ESTADO && T.estado === 'notificado' && estAct === 'activo') guardarEstadoPlaca_({ placa: placa, estado: 'notificado', usuario: usuario });
+      if (CARTAS.CAMBIAR_ESTADO && T.estado === 'desvinculacion' && (estAct === 'activo' || estAct === 'notificado')) guardarEstadoPlaca_({ placa: placa, estado: 'desvinculacion', usuario: usuario });
+      hechas.push({ id: id, tipo: tipo, placa: placa, pdf: url, correo: correo, enviadaCorreo: !!enviada, celular: celular, direccion: c.direccion || '', ciudad: c.ciudad || '' });
     } catch (e) {
       console.warn('Carta ' + placa, e);
       errores.push({ placa: placa, error: String(e && e.message || e) });
@@ -310,9 +340,11 @@ function probarCarta() {
   const regs = leerCartera_();
   const r = PLACA ? regs.filter(x => x.placa === PLACA)[0] : regs.filter(x => x.periodosVencidos > 0)[0];
   if (!r) throw new Error('No hay cartera cargada (o la placa no está)');
-  const pl = plantillas_(), k = claveEmpresa_(r.empresa);
+  const TIPO = 'preaviso';   // 'preaviso' | 'aviso' | 'mutuo'
+  const pl = plantillas_(), k = TIPO + ':' + claveEmpresa_(r.empresa);
   console.log('Plantillas encontradas: ' + Object.keys(pl).map(x => x + ' <- ' + pl[x].getName()).join(' | ') + '  — carpeta: ' + carpetaPlantillas_().getUrl());
-  if (!pl[k]) throw new Error('Falta la plantilla de ' + r.empresa + ' en ' + carpetaPlantillas_().getUrl());
-  const pdf = crearPdfCarta_(r, contactosParque_()[r.placa] || {}, docPlantilla_(pl[k]));
-  console.log('Carta de prueba (' + r.placa + ', ' + r.empresa + ', sin enviar): ' + pdf.archivo.getUrl());
+  if (!pl[k]) throw new Error('Falta la plantilla ' + k + ' en ' + carpetaPlantillas_().getUrl());
+  const pdf = crearPdfCarta_(r, contactosParque_()[r.placa] || {}, docPlantilla_(pl[k]), TIPO);
+  pdf.archivo.setName('PRUEBA - ' + pdf.archivo.getName());
+  console.log('Carta de prueba (' + TIPO + ', ' + r.placa + ', ' + r.empresa + ', sin enviar): ' + pdf.archivo.getUrl());
 }
