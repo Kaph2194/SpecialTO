@@ -21,42 +21,73 @@ function aplicarCartasBackend(lista){
   guardarCartasLS();
 }
 
-const MSG_WA_CARTA_DEF = 'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Le enviamos la comunicación de preaviso de desvinculación{correo}. Puede verla aquí:\n{enlace}\n\nSegún nuestros registros, el vehículo presenta {periodos} periodo(s) vencido(s) por {valor}. Le agradecemos comunicarse con nosotros a la mayor brevedad.\n\nÁrea Jurídica – {empresa}';
 const _lsGet=(k,d)=>{ try{ const v=localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } };
 const _lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
+
+// Tipos de carta (las plantillas Word de cada tipo y empresa están en la carpeta de Drive de juridico@)
+const TIPOS_CARTA = {
+  preaviso:{ t:'Preaviso de desvinculación', corto:'Preaviso' },
+  aviso:{ t:'Aviso de desvinculación', corto:'Aviso', ayuda:'después del preaviso, si no hubo pago' },
+  mutuo:{ t:'Terminación de mutuo acuerdo', corto:'Mutuo acuerdo', ayuda:'para firmar y radicar ante MinTransporte' }
+};
+const MSG_WA_DEF = {
+  preaviso:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Le enviamos la comunicación de preaviso de desvinculación{correo}. Puede verla aquí:\n{enlace}\n\nSegún nuestros registros, el vehículo presenta {periodos} periodo(s) vencido(s) por {valor}. Le agradecemos comunicarse con nosotros a la mayor brevedad.\n\nÁrea Jurídica – {empresa}',
+  aviso:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Vencido el plazo del preaviso sin que se registre el pago, le enviamos el aviso de desvinculación{correo}. Puede verlo aquí:\n{enlace}\n\nEl vehículo presenta {periodos} periodo(s) vencido(s) por {valor}. Si desea evitar la desvinculación, comuníquese con nosotros de inmediato.\n\nÁrea Jurídica – {empresa}',
+  mutuo:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Le enviamos el documento de terminación del contrato de vinculación por mutuo acuerdo{correo}, para su firma y radicación ante el Ministerio de Transporte. Puede verlo aquí:\n{enlace}\n\nQuedamos atentos para coordinar la firma.\n\nÁrea Jurídica – {empresa}'
+};
+const tipoCartaActual = () => { const t=_lsGet('sc_cartas_tipo','preaviso'); return TIPOS_CARTA[t]?t:'preaviso'; };
+const tipoDe = c => TIPOS_CARTA[c&&c.tipo]?c.tipo:'preaviso';
+const msgWaDe = t => _lsGet('sc_cartas_wa_'+t, t==='preaviso'?_lsGet('sc_cartas_wa',MSG_WA_DEF.preaviso):MSG_WA_DEF[t]);
 
 let _cartasInfo=null, _cartasSel=new Set(), _cartasOcupado=false, _cartasProgreso='';
 const DIAS_CARTA_RECIENTE=30;
 
 // misma regla que el backend (Cartas.gs > claveEmpresa_)
 function claveEmpresaCarta(s){
-  return normalizarTexto(s).replace(/\.(docx?|pdf)$/,'').replace(/preaviso|desvinculacion|plantilla|empresa de transporte/g,' ')
+  return normalizarTexto(s).replace(/\.(docx?|pdf)$/,'').replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|plantilla|empresa de transporte/g,' ')
     .replace(/(^|[^a-z])transport(e|es)?(?=[^a-z]|$)/g,' ').replace(/[^a-z]/g,'').replace(/sas$/,'');
 }
-function cartasDePlaca(placa){ return cartasAfiliados.filter(c=>c.placa===placa).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))); }
-function ultimaCarta(placa){ return cartasDePlaca(placa)[0]||null; }
-function cartaReciente(placa){ const c=ultimaCarta(placa); return !!(c&&c.fecha&&(Date.now()-new Date(c.fecha).getTime())<DIAS_CARTA_RECIENTE*864e5); }
+function cartasDePlaca(placa,tipo){ return cartasAfiliados.filter(c=>c.placa===placa&&(!tipo||tipoDe(c)===tipo)).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))); }
+function ultimaCarta(placa,tipo){ return cartasDePlaca(placa,tipo||tipoCartaActual())[0]||null; }
+function cartaReciente(placa,tipo){ const c=ultimaCarta(placa,tipo); return !!(c&&c.fecha&&(Date.now()-new Date(c.fecha).getTime())<DIAS_CARTA_RECIENTE*864e5); }
+const diasDesde = iso => Math.floor((Date.now()-new Date(iso).getTime())/864e5);
+/** Aviso: tiene preaviso de hace al menos N días y la deuda no bajó desde entonces (no hubo pago). */
+function estadoAviso(r){
+  const pre=ultimaCarta(r.placa,'preaviso'); if(!pre||!pre.fecha) return {ok:false, motivo:'sin preaviso'};
+  const d=diasDesde(pre.fecha), min=_filtrosCartas().dias;
+  if(d<min) return {ok:false, motivo:`preaviso hace ${d} día(s)`, pre};
+  const antes=Number(pre.valorDeuda)||0, hoy=Number(r.valorVencido)||0;
+  if(hoy<=0) return {ok:false, motivo:'ya no tiene deuda', pre};
+  if(antes>0&&hoy<antes) return {ok:false, motivo:`abonó ${fmtCOP(antes-hoy)} desde el preaviso`, pre};
+  return {ok:true, pre, dias:d};
+}
 function contactoCarta(r){
   const info=_cartasInfo&&_cartasInfo.contactos||{}, c=info[r.placa]||{};
   const ok=s=>/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(s||'').trim());
   return { direccion:c.direccion||'', ciudad:c.ciudad||'', correo:ok(r.correo)?String(r.correo).trim():ok(c.correo)?String(c.correo).trim():'', celular:r.celular||c.celular||'', enParque:!!info[r.placa] };
 }
 function telWhatsapp(cel){ let t=String(cel||'').replace(/\D/g,''); if(t.length===10&&t[0]==='3') t='57'+t; return t.length>=11?t:''; }
-const tienePlantilla = r => !!(_cartasInfo&&_cartasInfo.plantillas&&_cartasInfo.plantillas[claveEmpresaCarta(r.empresa)]);
+const tienePlantilla = (r,tipo) => !!(_cartasInfo&&_cartasInfo.plantillas&&_cartasInfo.plantillas[(tipo||tipoCartaActual())+':'+claveEmpresaCarta(r.empresa)]);
 
 // ---------- Selección (por periodos vencidos y empresa) ----------
 function _filtrosCartas(){
-  return { min:Math.max(1,Number(_lsGet('sc_cartas_min','3'))||3), empresa:_lsGet('sc_cartas_empresa',''), todas:_lsGet('sc_cartas_todas','')==='1' };
+  return { min:Math.max(1,Number(_lsGet('sc_cartas_min','3'))||3), dias:Math.max(0,Number(_lsGet('sc_cartas_dias','5'))||0), empresa:_lsGet('sc_cartas_empresa',''), todas:_lsGet('sc_cartas_todas','')==='1' };
 }
 function excluidaPorDefecto(r){
-  const e=estadoPlacaDe(r.placa);
-  if(e==='desvinculacion'||e==='radicado') return 'en '+ESTADOS_PLACA[e].t.toLowerCase();
-  if(cartaReciente(r.placa)) return 'carta en los últimos '+DIAS_CARTA_RECIENTE+' días';
+  const e=estadoPlacaDe(r.placa), tipo=tipoCartaActual();
+  if(e==='radicado'||(e==='desvinculacion'&&tipo==='preaviso')) return 'en '+ESTADOS_PLACA[e].t.toLowerCase();
+  if(cartaReciente(r.placa,tipo)) return TIPOS_CARTA[tipo].corto.toLowerCase()+' en los últimos '+DIAS_CARTA_RECIENTE+' días';
+  if(tipo==='aviso'){ const a=estadoAviso(r); if(!a.ok) return a.motivo; }
   return '';
+}
+function cumpleFiltroBase(r,f){
+  if(f.empresa&&r.empresa!==f.empresa) return false;
+  if(tipoCartaActual()==='aviso') return !!ultimaCarta(r.placa,'preaviso');   // el aviso solo aplica a quien ya tuvo preaviso
+  return (Number(r.periodosVencidos)||0)>=f.min;
 }
 function placasParaCartas(){
   const f=_filtrosCartas();
-  return cartera.registros.filter(r=>(Number(r.periodosVencidos)||0)>=f.min&&(!f.empresa||r.empresa===f.empresa)&&(f.todas||!excluidaPorDefecto(r)))
+  return cartera.registros.filter(r=>cumpleFiltroBase(r,f)&&(f.todas||!excluidaPorDefecto(r)))
     .sort((a,b)=>String(a.empresa).localeCompare(String(b.empresa))||(b.periodosVencidos-a.periodosVencidos)||(b.valorVencido-a.valorVencido));
 }
 function seleccionPorDefecto(){ _cartasSel=new Set(placasParaCartas().filter(r=>tienePlantilla(r)&&!excluidaPorDefecto(r)).map(r=>r.placa)); }
@@ -66,7 +97,7 @@ async function abrirCartas(){
   if(!cartera.registros.length) return mostrarToast('Primero carga la cartera','error');
   if(!CARTERA_BACKEND_ACTIVO) return mostrarToast('Las cartas se generan y envían desde juridico@: conecta el backend de cartera','error');
   _cartasInfo=null; _cartasProgreso='';
-  abrirModalCartera('✉️ Cartas a afiliados — preaviso de desvinculación', '<div class="cartas-cargando">Consultando plantillas y cruzando con el parque automotor…</div>');
+  abrirModalCartera('✉️ Cartas a afiliados', '<div class="cartas-cargando">Consultando plantillas y cruzando con el parque automotor…</div>');
   document.getElementById('modalCartera').classList.add('modal-cartas');
   try{
     const info=await llamarBackendCartera({accion:'infoCartas'});
@@ -79,50 +110,56 @@ async function abrirCartas(){
 }
 function cambiarFiltroCartas(campo,valor){
   _lsSet('sc_cartas_'+campo, campo==='todas'?(valor?'1':''):String(valor));
+  if(campo==='tipo') _lsSet('sc_cartas_todas','');
   seleccionPorDefecto(); renderCartas();
 }
 function toggleCarta(placa,on){
   on?_cartasSel.add(placa):_cartasSel.delete(placa); renderPieCartas();
-  const t=document.getElementById('cartasTodas'), sel=placasParaCartas().filter(tienePlantilla);
+  const t=document.getElementById('cartasTodas'), sel=placasParaCartas().filter(r=>tienePlantilla(r));
   if(t) t.checked=sel.length>0&&sel.every(r=>_cartasSel.has(r.placa));
 }
-function toggleTodasCartas(on){ placasParaCartas().filter(tienePlantilla).forEach(r=>on?_cartasSel.add(r.placa):_cartasSel.delete(r.placa)); renderCartas(); }
+function toggleTodasCartas(on){ placasParaCartas().filter(r=>tienePlantilla(r)).forEach(r=>on?_cartasSel.add(r.placa):_cartasSel.delete(r.placa)); renderCartas(); }
 
 function renderCartas(){
-  const cont=document.getElementById('modalCarteraContenido'); if(!cont||!_cartasInfo) return;
-  const f=_filtrosCartas(), lista=placasParaCartas(), conPlantilla=lista.filter(tienePlantilla);
+  const cont=document.getElementById('modalCarteraContenido'); if(!cont||!_cartasInfo||!document.getElementById('modalCartera').classList.contains('modal-cartas')) return;
+  const f=_filtrosCartas(), tipo=tipoCartaActual(), lista=placasParaCartas(), conPlantilla=lista.filter(r=>tienePlantilla(r));
   const empresas=[...new Set(cartera.registros.map(r=>r.empresa).filter(Boolean))].sort();
   const porEmp={};
   lista.forEach(r=>{ const c=contactoCarta(r), e=porEmp[r.empresa]||(porEmp[r.empresa]={n:0,v:0,sinCorreo:0,sinDir:0,sinCel:0,plantilla:tienePlantilla(r)});
     e.n++; e.v+=Number(r.valorVencido)||0; if(!c.correo) e.sinCorreo++; if(!c.direccion) e.sinDir++; if(!telWhatsapp(c.celular)) e.sinCel++; });
-  const faltan=empresas.filter(e=>!_cartasInfo.plantillas[claveEmpresaCarta(e)]);
+  const faltan=empresas.filter(e=>!_cartasInfo.plantillas[tipo+':'+claveEmpresaCarta(e)]);
+  const prefijo={preaviso:'PREAVISO DESVINCULACION',aviso:'AVISO DESVINCULACION',mutuo:'TERMINACION MUTUO ACUERDO'}[tipo];
   const scroll=(cont.querySelector('.cartas-tabla-wrap')||{}).scrollTop||0;
   cont.innerHTML=`
+    <div class="cartas-tipos">${Object.keys(TIPOS_CARTA).map(t=>`<button class="cartas-tipo ${t===tipo?'activo':''}" onclick="cambiarFiltroCartas('tipo','${t}')" ${_cartasOcupado?'disabled':''}><b>${esc(TIPOS_CARTA[t].t)}</b>${TIPOS_CARTA[t].ayuda?`<span>${esc(TIPOS_CARTA[t].ayuda)}</span>`:''}</button>`).join('')}</div>
     <div class="cartas-filtros">
-      <label>Periodos vencidos ≥ <input type="number" min="1" max="60" value="${f.min}" onchange="cambiarFiltroCartas('min',this.value)" class="cartas-num"></label>
+      ${tipo==='aviso'
+        ?`<label>Días desde el preaviso ≥ <input type="number" min="0" max="90" value="${f.dias}" onchange="cambiarFiltroCartas('dias',this.value)" class="cartas-num"></label><span class="td-sub">y sin pago (la deuda no bajó desde el preaviso)</span>`
+        :`<label>Periodos vencidos ≥ <input type="number" min="1" max="60" value="${f.min}" onchange="cambiarFiltroCartas('min',this.value)" class="cartas-num"></label>`}
       <label>Empresa <select onchange="cambiarFiltroCartas('empresa',this.value)"><option value="">Todas</option>${empresas.map(e=>`<option ${e===f.empresa?'selected':''}>${esc(e)}</option>`).join('')}</select></label>
-      <label class="cartas-check"><input type="checkbox" ${f.todas?'checked':''} onchange="cambiarFiltroCartas('todas',this.checked)"> Mostrar también placas con carta reciente o en desvinculación / radicado</label>
+      <label class="cartas-check"><input type="checkbox" ${f.todas?'checked':''} onchange="cambiarFiltroCartas('todas',this.checked)"> Mostrar también las que no aplican hoy (con carta reciente, radicadas${tipo==='aviso'?', con abono o sin cumplir el plazo':''})</label>
       <span class="cartas-links"><a href="${esc(_cartasInfo.carpetaPlantillas)}" target="_blank" rel="noopener">📁 Plantillas</a> · <a href="${esc(_cartasInfo.carpetaEnviadas)}" target="_blank" rel="noopener">📁 Cartas enviadas</a></span>
     </div>
-    ${faltan.length?`<div class="cartas-aviso">Falta la plantilla de: <b>${faltan.map(esc).join(', ')}</b>. Sube el Word de cada empresa a la carpeta <a href="${esc(_cartasInfo.carpetaPlantillas)}" target="_blank" rel="noopener">📁 Plantillas</a> (el nombre del archivo debe decir la empresa, p.ej. PREAVISO_DESVINCULACION_SPECIAL_CAR.docx).</div>`:''}
+    ${faltan.length?`<div class="cartas-aviso">Falta la plantilla de <b>${esc(TIPOS_CARTA[tipo].t.toLowerCase())}</b> de: <b>${faltan.map(esc).join(', ')}</b>. Sube el Word a la carpeta <a href="${esc(_cartasInfo.carpetaPlantillas)}" target="_blank" rel="noopener">📁 Plantillas</a> con un nombre como <b>${esc(prefijo)} ${esc(faltan[0])}.docx</b>.</div>`:''}
     <table class="cartas-resumen"><thead><tr><th>Empresa (plantilla)</th><th class="num">Placas</th><th class="num">Deuda</th><th class="num">Sin correo</th><th class="num">Sin dirección</th><th class="num">Sin celular</th></tr></thead><tbody>
       ${Object.keys(porEmp).sort().map(e=>{const x=porEmp[e];return `<tr><td>${x.plantilla?'✅':'⛔'} ${esc(e)}</td><td class="num">${x.n}</td><td class="num">${fmtCOP(x.v)}</td><td class="num ${x.sinCorreo?'warn':''}">${x.sinCorreo}</td><td class="num ${x.sinDir?'warn':''}">${x.sinDir}</td><td class="num ${x.sinCel?'warn':''}">${x.sinCel}</td></tr>`;}).join('')||'<tr><td colspan="6" class="td-sub">Ninguna placa cumple el filtro</td></tr>'}
     </tbody></table>
-    <details class="cartas-wa-plantilla"><summary>💬 Texto del WhatsApp (editable)</summary>
-      <textarea id="cartasMsgWa" class="gest-mensaje" rows="7" onchange="_lsSet('sc_cartas_wa',this.value)">${esc(_lsGet('sc_cartas_wa',MSG_WA_CARTA_DEF))}</textarea>
-      <div class="td-sub">Campos: {nombre} {empresa} {placa} {enlace} {periodos} {valor} {correo}. <button class="link-btn" onclick="document.getElementById('cartasMsgWa').value=MSG_WA_CARTA_DEF;_lsSet('sc_cartas_wa',MSG_WA_CARTA_DEF)">Restaurar</button></div>
+    <details class="cartas-wa-plantilla"><summary>💬 Texto del WhatsApp para ${esc(TIPOS_CARTA[tipo].t.toLowerCase())} (editable)</summary>
+      <textarea id="cartasMsgWa" class="gest-mensaje" rows="7" onchange="_lsSet('sc_cartas_wa_${tipo}',this.value)">${esc(msgWaDe(tipo))}</textarea>
+      <div class="td-sub">Campos: {nombre} {empresa} {placa} {enlace} {periodos} {valor} {correo}. <button class="link-btn" onclick="document.getElementById('cartasMsgWa').value=MSG_WA_DEF['${tipo}'];_lsSet('sc_cartas_wa_${tipo}',MSG_WA_DEF['${tipo}'])">Restaurar</button></div>
     </details>
     <div class="cartas-tabla-wrap"><table class="cartas-tabla"><thead><tr>
       <th><input type="checkbox" id="cartasTodas" title="Seleccionar todas" ${conPlantilla.length&&conPlantilla.every(r=>_cartasSel.has(r.placa))?'checked':''} ${_cartasOcupado?'disabled':''} onchange="toggleTodasCartas(this.checked)"></th>
-      <th>Placa</th><th>Afiliado / empresa</th><th class="num">Per.</th><th class="num">Deuda</th><th>Dirección (parque)</th><th>Correo / celular</th><th>Última carta</th><th></th></tr></thead><tbody>
-      ${lista.map(filaCarta).join('')||'<tr><td colspan="9" class="td-sub" style="padding:14px">Ninguna placa con esos periodos vencidos.</td></tr>'}
+      <th>Placa</th><th>Afiliado / empresa</th><th class="num">Per.</th><th class="num">Deuda</th><th>Dirección (parque)</th><th>Correo / celular</th><th>${tipo==='aviso'?'Preaviso / aviso':'Última carta ('+esc(TIPOS_CARTA[tipo].corto.toLowerCase())+')'}</th><th></th></tr></thead><tbody>
+      ${lista.map(filaCarta).join('')||`<tr><td colspan="9" class="td-sub" style="padding:14px">${tipo==='aviso'?'Ninguna placa con preaviso vencido y sin pago.':'Ninguna placa con esos periodos vencidos.'}</td></tr>`}
     </tbody></table></div>
     <div id="cartasProgreso" class="cartas-progreso">${esc(_cartasProgreso)}</div>`;
   const w=cont.querySelector('.cartas-tabla-wrap'); if(w) w.scrollTop=scroll;
   renderPieCartas();
 }
 function filaCarta(r){
-  const c=contactoCarta(r), u=ultimaCarta(r.placa), pl=tienePlantilla(r), excl=excluidaPorDefecto(r);
+  const c=contactoCarta(r), u=ultimaCarta(r.placa), pl=tienePlantilla(r), excl=excluidaPorDefecto(r), tipo=tipoCartaActual();
+  const pre=tipo==='aviso'?ultimaCarta(r.placa,'preaviso'):null;
   const tel=telWhatsapp(c.celular);
   return `<tr class="${excl?'fila-excluida':''}">
     <td><input type="checkbox" ${_cartasSel.has(r.placa)?'checked':''} ${pl&&!_cartasOcupado?'':'disabled'} onchange="toggleCarta('${esc(r.placa)}',this.checked)" title="${pl?'':'Sin plantilla para esta empresa'}"></td>
@@ -132,15 +169,22 @@ function filaCarta(r){
     <td class="num">${fmtCOP(r.valorVencido)}</td>
     <td>${c.direccion?esc(c.direccion)+(c.ciudad?`<div class="td-sub">${esc(c.ciudad)}</div>`:''):`<span class="warn">${c.enParque?'Sin dirección':'No está en el parque'}</span>`}</td>
     <td>${c.correo?esc(c.correo):'<span class="warn">Sin correo</span>'}<div class="td-sub">${tel?esc(c.celular):'<span class="warn">Sin celular válido</span>'}</div></td>
-    <td>${u?`${esc(fmtFechaHora(u.fecha).slice(0,10))}<div class="td-sub">${u.pdf?`<a href="${esc(u.pdf)}" target="_blank" rel="noopener">📄 PDF</a> · `:''}${u.enviadaCorreo?'✉️ enviada':'✉️ no enviada'} · ${u.whatsapp?'💬 enviado':'💬 pendiente'}</div>`:'<span class="td-sub">—</span>'}</td>
+    <td>${pre?`<div class="td-sub">Preaviso ${esc(fmtFechaHora(pre.fecha).slice(0,10))} (hace ${diasDesde(pre.fecha)} d) · deuda entonces ${fmtCOP(pre.valorDeuda)}</div>`:''}${u?`${tipo==='aviso'?'Aviso ':''}${esc(fmtFechaHora(u.fecha).slice(0,10))}<div class="td-sub">${u.pdf?`<a href="${esc(u.pdf)}" target="_blank" rel="noopener">📄 PDF</a> · `:''}${u.enviadaCorreo?'✉️ enviada':'✉️ no enviada'} · ${u.whatsapp?'💬 enviado':'💬 pendiente'}</div>`:(pre?'':'<span class="td-sub">—</span>')}</td>
     <td>${u&&u.pdf&&tel?`<button class="btn-notif btn-wa" onclick="whatsappCarta('${esc(u.id)}')" ${_cartasOcupado?'disabled':''} title="Abre WhatsApp con el mensaje y el enlace de la carta">💬</button>`:''}</td>
   </tr>`;
 }
+// Cartas del tipo actual de los últimos 30 días sin WhatsApp (aunque ya no salgan en la lista por tener carta reciente)
 function pendientesWhatsapp(){
-  return placasParaCartas().map(r=>({r,u:ultimaCarta(r.placa)})).filter(x=>x.u&&x.u.pdf&&!x.u.whatsapp&&telWhatsapp(x.u.celular||contactoCarta(x.r).celular)).map(x=>x.u);
+  const tipo=tipoCartaActual(), emp=_filtrosCartas().empresa, vistas=new Set();
+  return cartasAfiliados.filter(c=>tipoDe(c)===tipo).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))).filter(c=>{
+    if(vistas.has(c.placa)) return false; vistas.add(c.placa);           // solo la más reciente de cada placa
+    const r=cartera.registros.find(x=>x.placa===c.placa)||{};
+    if(emp&&(r.empresa||c.empresa)!==emp) return false;
+    return c.pdf&&!c.whatsapp&&c.fecha&&diasDesde(c.fecha)<=DIAS_CARTA_RECIENTE&&telWhatsapp(c.celular||contactoCarta(r).celular);
+  });
 }
 function renderPieCartas(){
-  const pie=document.getElementById('modalCarteraFooter'); if(!pie||!_cartasInfo) return;
+  const pie=document.getElementById('modalCarteraFooter'); if(!pie||!_cartasInfo||!document.getElementById('modalCartera').classList.contains('modal-cartas')) return;
   const n=_cartasSel.size, wa=pendientesWhatsapp().length, ocup=_cartasOcupado;
   pie.innerHTML=`<button class="btn btn-outline-dark" onclick="cerrarModalCartera()" ${ocup?'disabled':''}>Cerrar</button>
     <button class="btn btn-outline-dark" onclick="generarCartasSeleccion(false)" ${n&&!ocup?'':'disabled'} title="Crea los PDF sin enviar correos">📄 Solo generar PDF (${n})</button>
@@ -153,10 +197,12 @@ async function generarCartasSeleccion(enviarCorreo){
   if(_cartasOcupado) return;
   const placas=placasParaCartas().filter(r=>_cartasSel.has(r.placa)).map(r=>r.placa);
   if(!placas.length) return;
+  const tipo=tipoCartaActual(), nombreTipo=TIPOS_CARTA[tipo].t.toLowerCase();
+  const cambioEstado={preaviso:'\nLas placas en estado Activo pasan a Notificado.',aviso:'\nLas placas en Activo o Notificado pasan a Desvinculación.',mutuo:''}[tipo];
   const conCorreo=placas.filter(p=>contactoCarta(cartera.registros.find(r=>r.placa===p)).correo).length;
   const txt=enviarCorreo
-    ?`Se generarán ${placas.length} carta(s) de preaviso y se enviarán por correo desde ${CARTERA_CORREOS.cartera} a ${conCorreo} afiliado(s)`+(placas.length-conCorreo?` (${placas.length-conCorreo} sin correo: solo PDF)`:'')+'.\nLas placas en estado Activo pasan a Notificado.\n\n¿Continuar?'
-    :`Se generarán ${placas.length} carta(s) en PDF, sin enviar correos.\nLas placas en estado Activo pasan a Notificado.\n\n¿Continuar?`;
+    ?`Se generarán ${placas.length} carta(s) de ${nombreTipo} y se enviarán por correo desde ${CARTERA_CORREOS.cartera} a ${conCorreo} afiliado(s)`+(placas.length-conCorreo?` (${placas.length-conCorreo} sin correo: solo PDF)`:'')+'.'+cambioEstado+'\n\n¿Continuar?'
+    :`Se generarán ${placas.length} carta(s) de ${nombreTipo} en PDF, sin enviar correos.${cambioEstado}\n\n¿Continuar?`;
   if(!confirm(txt)) return;
   _cartasOcupado=true; const errores=[]; let hechas=0, cola=placas.slice(), vueltas=0;
   const LOTE=4;
@@ -165,14 +211,16 @@ async function generarCartasSeleccion(enviarCorreo){
       const lote=cola.splice(0,LOTE);
       _cartasProgreso=`⏳ Generando cartas… ${hechas} de ${placas.length} listas. No cierres esta ventana.`; renderCartas();
       let r;
-      try{ r=await llamarBackendCartera({accion:'generarCartas',placas:lote,enviarCorreo:!!enviarCorreo,usuario:CARTERA_CORREOS.cartera}); }
+      try{ r=await llamarBackendCartera({accion:'generarCartas',tipo,placas:lote,enviarCorreo:!!enviarCorreo,usuario:CARTERA_CORREOS.cartera}); }
       catch(e){ lote.forEach(p=>errores.push({placa:p,error:e.message})); continue; }
       (r.hechas||[]).forEach(h=>{
         const reg=cartera.registros.find(x=>x.placa===h.placa)||{};
         const ahora=new Date().toISOString();
-        cartasAfiliados.push({ id:h.id, fecha:ahora, placa:h.placa, nombre:reg.nombre, empresa:reg.empresa, correo:h.correo, enviadaCorreo:h.enviadaCorreo?ahora:'',
+        cartasAfiliados.push({ id:h.id, tipo, fecha:ahora, placa:h.placa, nombre:reg.nombre, empresa:reg.empresa, correo:h.correo, enviadaCorreo:h.enviadaCorreo?ahora:'',
           celular:h.celular, whatsapp:'', pdf:h.pdf, direccion:h.direccion, ciudad:h.ciudad, valorDeuda:reg.valorVencido, periodos:reg.periodosVencidos });
-        if(estadoPlacaDe(h.placa)==='activo') estadosPlaca[h.placa]={estado:'notificado',radicado:'',fecha:ahora,usuario:CARTERA_CORREOS.cartera};
+        const ea=estadoPlacaDe(h.placa);
+        if(tipo==='preaviso'&&ea==='activo') estadosPlaca[h.placa]={estado:'notificado',radicado:'',fecha:ahora,usuario:CARTERA_CORREOS.cartera};
+        if(tipo==='aviso'&&(ea==='activo'||ea==='notificado')) estadosPlaca[h.placa]={estado:'desvinculacion',radicado:'',fecha:ahora,usuario:CARTERA_CORREOS.cartera};
         _cartasSel.delete(h.placa); hechas++;
       });
       (r.errores||[]).forEach(x=>errores.push(x));
@@ -192,7 +240,8 @@ async function generarCartasSeleccion(enviarCorreo){
 // ---------- WhatsApp (semiautomático: se abre con el texto y se envía con un clic) ----------
 function textoWhatsappCarta(u,r){
   const nombre=String(r.nombre||u.nombre||'').toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
-  const plantilla=(document.getElementById('cartasMsgWa')||{}).value||_lsGet('sc_cartas_wa',MSG_WA_CARTA_DEF);
+  const t=tipoDe(u), el=document.getElementById('cartasMsgWa');
+  const plantilla=(el&&t===tipoCartaActual()&&el.value)||msgWaDe(t);
   const val={ nombre, empresa:r.empresa||u.empresa||'', placa:u.placa, enlace:u.pdf, periodos:String(Number(r.periodosVencidos)||0), valor:fmtCOP(r.valorVencido),
     correo:u.enviadaCorreo&&u.correo?` a su correo (${u.correo})`:'' };
   return plantilla.replace(/\{(\w+)\}/g,(m,k)=>k in val?val[k]:m);
@@ -205,7 +254,7 @@ function whatsappCarta(id){
   const msg=textoWhatsappCarta(u,r);
   abrirWhatsapp(tel,msg);
   u.whatsapp=new Date().toISOString(); guardarCartasLS();
-  registrarGestion({placa:u.placa,medio:'WhatsApp',resultado:'Mensaje enviado',mensaje:msg,nota:`WhatsApp con la carta de preaviso a ${cel}`});
+  registrarGestion({placa:u.placa,medio:'WhatsApp',resultado:'Mensaje enviado',mensaje:msg,nota:`WhatsApp con la carta de ${TIPOS_CARTA[tipoDe(u)].t.toLowerCase()} a ${cel}`});
   llamarBackendCartera({accion:'marcarWhatsappCarta',id:u.id}).catch(e=>console.warn('marcar WhatsApp carta',e));
   renderCartas();
 }
