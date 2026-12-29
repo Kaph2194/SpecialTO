@@ -314,7 +314,8 @@ function crearPdfCarta_(r, contacto, plantillaId, tipo) {
       Correo: correo || 'No registra', Celular: String(r.celular || contacto.celular || '').trim() || 'No registra',
       Empresa: String(r.empresa || '').toUpperCase(), NitEmpresa: CARTAS.NIT[claveEmpresa_(r.empresa)] || '____________',
       Valor: String(valor).replace(/\B(?=(\d{3})+(?!\d))/g, '.'), ValorLetras: numeroEnLetras_(valor) + ' PESOS',
-      Periodo: per + ' periodo' + (per === 1 ? '' : 's') + ' vencido' + (per === 1 ? '' : 's') + (r.ultimoPeriodo ? ' (último pagado: ' + r.ultimoPeriodo + ')' : ''),
+      // "16 periodos vencidos desde 03/10/2025" (fin del último periodo pagado)
+      Periodo: per + ' periodo' + (per === 1 ? '' : 's') + ' vencido' + (per === 1 ? '' : 's') + ((String(r.ultimoPeriodo || '').match(/\d{1,2}\/\d{1,2}\/\d{4}/g) || []).slice(-1).map(d => ' desde ' + d)[0] || ''),
       Firmante: C.firmante, CCFirmante: C.cedula ? 'C.C. No. ' + cedula_(C.cedula) : '', Cargo: C.cargo });
     doc.saveAndClose();
     const blob = copia.getAs('application/pdf').setName(nombre + '.pdf');
