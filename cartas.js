@@ -27,11 +27,13 @@ const _lsSet=(k,v)=>{ try{ localStorage.setItem(k,v); }catch(e){} };
 // Tipos de carta (las plantillas Word de cada tipo y empresa están en la carpeta de Drive de juridico@)
 const TIPOS_CARTA = {
   preaviso:{ t:'Preaviso de desvinculación', corto:'Preaviso' },
-  mutuo:{ t:'Terminación de mutuo acuerdo', corto:'Terminación', ayuda:'después del preaviso, si no hubo pago · para firmar y radicar ante MinTransporte' }
+  mutuo:{ t:'Terminación de mutuo acuerdo', corto:'Terminación', ayuda:'después del preaviso, si no hubo pago · para firmar y radicar ante MinTransporte' },
+  requerimiento:{ t:'Requerimiento prejurídico', corto:'Requerimiento', ayuda:'cobro a nombre de COLREC · 5 días hábiles para pagar · no cambia el estado', general:true }
 };
 const MSG_WA_DEF = {
   preaviso:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Le enviamos la comunicación de preaviso de desvinculación{correo}. Puede verla aquí:\n{enlace}\n\nSegún nuestros registros, el vehículo presenta {periodos} periodo(s) vencido(s) por {valor}. Le agradecemos comunicarse con nosotros a la mayor brevedad.\n\nÁrea Jurídica – {empresa}',
   aviso:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Vencido el plazo del preaviso sin que se registre el pago, le enviamos el aviso de desvinculación{correo}. Puede verlo aquí:\n{enlace}\n\nEl vehículo presenta {periodos} periodo(s) vencido(s) por {valor}. Si desea evitar la desvinculación, comuníquese con nosotros de inmediato.\n\nÁrea Jurídica – {empresa}',
+  requerimiento:'Cordial saludo, {nombre}.\n\nLe escribimos de COLREC – Consorcio Legal de Recaudo, en nombre de {empresa}, respecto al vehículo de placa {placa}. Le enviamos el requerimiento prejurídico de pago{correo} por {valor} ({periodos} periodo(s) vencido(s)). Puede verlo aquí:\n{enlace}\n\nCuenta con cinco (5) días hábiles para realizar el pago o presentar una propuesta de pago por escrito. Con gusto le atendemos para normalizar la obligación.\n\nCOLREC – Consorcio Legal de Recaudo',
   mutuo:'Cordial saludo, {nombre}.\n\nLe escribimos del área jurídica de {empresa} respecto al vehículo de placa {placa}. Vencido el plazo del preaviso sin que se registre el pago, le enviamos el documento de terminación del contrato de vinculación por mutuo acuerdo{correo}, para su firma y radicación ante el Ministerio de Transporte. Puede verlo aquí:\n{enlace}\n\nQuedamos atentos para coordinar la firma.\n\nÁrea Jurídica – {empresa}'
 };
 const tipoCartaActual = () => { const t=_lsGet('sc_cartas_tipo','preaviso'); return TIPOS_CARTA[t]?t:'preaviso'; };
@@ -43,7 +45,7 @@ const DIAS_CARTA_RECIENTE=30;
 
 // misma regla que el backend (Cartas.gs > claveEmpresa_)
 function claveEmpresaCarta(s){
-  return normalizarTexto(s).replace(/\.(docx?|pdf)$/,'').replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|plantilla|empresa de transporte/g,' ')
+  return normalizarTexto(s).replace(/\.(docx?|pdf)$/,'').replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|requerimiento|prejuridico|de pago|modelo|plantilla|empresa de transporte/g,' ')
     .replace(/(^|[^a-z])transport(e|es)?(?=[^a-z]|$)/g,' ').replace(/[^a-z]/g,'').replace(/sas$/,'');
 }
 function cartasDePlaca(placa,tipo){ return cartasAfiliados.filter(c=>c.placa===placa&&(!tipo||tipoDe(c)===tipo)).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))); }
@@ -66,7 +68,9 @@ function contactoCarta(r){
   return { direccion:c.direccion||'', ciudad:c.ciudad||'', correo:ok(r.correo)?String(r.correo).trim():ok(c.correo)?String(c.correo).trim():'', celular:r.celular||c.celular||'', enParque:!!info[r.placa] };
 }
 function telWhatsapp(cel){ let t=String(cel||'').replace(/\D/g,''); if(t.length===10&&t[0]==='3') t='57'+t; return t.length>=11?t:''; }
-const tienePlantilla = (r,tipo) => !!(_cartasInfo&&_cartasInfo.plantillas&&_cartasInfo.plantillas[(tipo||tipoCartaActual())+':'+claveEmpresaCarta(r.empresa)]);
+// la plantilla de la empresa o, para tipos generales (requerimiento COLREC), la única 'tipo:*'
+const plantillaDe = (tipo,empresa) => { const p=(_cartasInfo&&_cartasInfo.plantillas)||{}; return p[tipo+':'+claveEmpresaCarta(empresa)]||p[tipo+':*']||''; };
+const tienePlantilla = (r,tipo) => !!plantillaDe(tipo||tipoCartaActual(), r.empresa);
 
 // ---------- Selección (por periodos vencidos y empresa) ----------
 function _filtrosCartas(){
@@ -127,8 +131,8 @@ function renderCartas(){
   const porEmp={};
   lista.forEach(r=>{ const c=contactoCarta(r), e=porEmp[r.empresa]||(porEmp[r.empresa]={n:0,v:0,sinCorreo:0,sinDir:0,sinCel:0,plantilla:tienePlantilla(r)});
     e.n++; e.v+=Number(r.valorVencido)||0; if(!c.correo) e.sinCorreo++; if(!c.direccion) e.sinDir++; if(!telWhatsapp(c.celular)) e.sinCel++; });
-  const faltan=empresas.filter(e=>!_cartasInfo.plantillas[tipo+':'+claveEmpresaCarta(e)]);
-  const prefijo={preaviso:'PREAVISO DESVINCULACION',aviso:'AVISO DESVINCULACION',mutuo:'TERMINACION MUTUO ACUERDO'}[tipo];
+  const faltan=TIPOS_CARTA[tipo].general?(plantillaDe(tipo,'')?[]:['COLREC']):empresas.filter(e=>!plantillaDe(tipo,e));
+  const prefijo={preaviso:'PREAVISO DESVINCULACION',aviso:'AVISO DESVINCULACION',mutuo:'TERMINACION MUTUO ACUERDO',requerimiento:'REQUERIMIENTO PREJURIDICO DE PAGO'}[tipo];
   const scroll=(cont.querySelector('.cartas-tabla-wrap')||{}).scrollTop||0;
   cont.innerHTML=`
     <div class="cartas-tipos">${Object.keys(TIPOS_CARTA).map(t=>`<button class="cartas-tipo ${t===tipo?'activo':''}" onclick="cambiarFiltroCartas('tipo','${t}')" ${_cartasOcupado?'disabled':''}><b>${esc(TIPOS_CARTA[t].t)}</b>${TIPOS_CARTA[t].ayuda?`<span>${esc(TIPOS_CARTA[t].ayuda)}</span>`:''}</button>`).join('')}</div>
@@ -240,7 +244,7 @@ async function generarCartasSeleccion(enviarCorreo){
   const placas=placasParaCartas().filter(r=>_cartasSel.has(r.placa)).map(r=>r.placa);
   if(!placas.length) return;
   const tipo=tipoCartaActual(), nombreTipo=TIPOS_CARTA[tipo].t.toLowerCase();
-  const cambioEstado={preaviso:'\nLas placas en estado Activo pasan a Notificado.',mutuo:'\nLas placas en Activo o Notificado pasan a Desvinculación.'}[tipo];
+  const cambioEstado={preaviso:'\nLas placas en estado Activo pasan a Notificado.',mutuo:'\nLas placas en Activo o Notificado pasan a Desvinculación.'}[tipo]||'';
   const conCorreo=placas.filter(p=>contactoCarta(cartera.registros.find(r=>r.placa===p)).correo).length;
   const txt=enviarCorreo
     ?`Se generarán ${placas.length} carta(s) de ${nombreTipo} y se enviarán por correo desde ${CARTERA_CORREOS.cartera} a ${conCorreo} afiliado(s)`+(placas.length-conCorreo?` (${placas.length-conCorreo} sin correo: solo PDF)`:'')+'.'+cambioEstado+'\n\n¿Continuar?'

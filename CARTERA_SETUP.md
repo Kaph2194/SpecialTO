@@ -106,6 +106,7 @@ ciudad del propietario) y con la **plantilla Word de la empresa de afiliación**
 - `PREAVISO DESVINCULACION <EMPRESA>.docx` — primer aviso; la placa pasa a Notificado.
 - (Opcional, hoy no se usa) `AVISO DESVINCULACION <EMPRESA>.docx`.
 - `TERMINACION MUTUO ACUERDO <EMPRESA>.docx` — paso siguiente al preaviso: solo para placas con preaviso de hace N días (5 por defecto) cuya deuda no bajó; la placa pasa a Desvinculación. Documento para firmar con el propietario y radicar ante MinTransporte. Campos extra: `«Cedula»` (del propietario) y `«Territorial»` (Dirección Territorial de cada empresa, en `TERRITORIAL` de `Cartas.gs`; si falta queda una línea para llenar a mano).
+- `REQUERIMIENTO PREJURIDICO DE PAGO COLREC.docx` — cobro prejurídico a nombre de **COLREC – Consorcio Legal de Recaudo**, en nombre y por encargo de la empresa de afiliación. **Una sola plantilla para las 6 empresas** (el nombre no lleva empresa). No cambia el estado de la placa. Campos: `«Correo»`, `«Celular»`, `«Empresa»`, `«NitEmpresa»` (tabla `NIT` de `Cartas.gs`), `«Valor»`, `«ValorLetras»`, `«Periodo»`, `«Firmante»`, `«CCFirmante»`, `«Cargo»` (en `CARTAS.COLREC`; sin cédula no se imprime la línea "C.C. No."). El correo y el WhatsApp salen firmados por COLREC.
 
 **Campos de la plantilla:** `«Fecha»` (28 de diciembre de 2026), `«Propietario»`, `«Placa»`, `«Direccion»`, `«Ciudad»` (del parque automotor). Para cambiar una carta basta reemplazar el Word en la carpeta: se vuelve a convertir solo.
 

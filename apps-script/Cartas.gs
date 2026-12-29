@@ -31,8 +31,17 @@ const CARTAS = {
     preaviso: { nombre: 'Preaviso de desvinculación', estado: 'notificado', asunto: 'Preaviso de desvinculación – vehículo de placa {placa} – {empresa}' },
     aviso:    { nombre: 'Aviso de desvinculación', estado: 'desvinculacion', asunto: 'Aviso de desvinculación – vehículo de placa {placa} – {empresa}' },
     mutuo:    { nombre: 'Terminación de mutuo acuerdo', estado: 'desvinculacion', asunto: 'Terminación del contrato de vinculación por mutuo acuerdo – vehículo de placa {placa} – {empresa}',
-                pedirFirma: true }
+                pedirFirma: true },
+    // Cobro prejurídico a nombre de COLREC: UNA sola plantilla para todas las empresas
+    // (REQUERIMIENTO PREJURIDICO DE PAGO COLREC.docx); no cambia el estado de la placa.
+    requerimiento: { nombre: 'Requerimiento prejurídico de pago', estado: '', general: true, remitente: 'COLREC - Consorcio Legal de Recaudo',
+                asunto: 'Requerimiento prejurídico de pago – vehículo de placa {placa} – {empresa}' }
   },
+  // Quien firma el requerimiento de COLREC («Firmante», «CCFirmante», «Cargo»). Sin cédula no se imprime la línea "C.C. No."
+  COLREC: { firmante: 'SANDRA RODRÍGUEZ', cedula: '', cargo: 'Representante Legal', direccion: 'Carrera 69 F No. 19 A – 91, Bogotá D.C.' },
+  // NIT de cada empresa de afiliación («NitEmpresa»)
+  NIT: { specialcar: '901.252.081', legality: '901.462.195', rodandoexpress: '901.393.272', rodandoexpressplus: '901.608.712',
+         specialcarpremium: '901.890.846', specialcarexpress: '901.815.327' },
   // Dirección Territorial del Ministerio de Transporte de cada empresa («Territorial» en la carta de mutuo acuerdo)
   TERRITORIAL: { specialcarpremium: 'Cesar', specialcarexpress: 'Cesar', specialcar: 'Magdalena', legality: 'Magdalena', rodandoexpress: 'Magdalena', rodandoexpressplus: 'Magdalena' },
   CC: '',                        // copia de cada carta (p.ej. 'directortransporte@specialcar.com.co'); vacío = sin copia
@@ -47,7 +56,7 @@ const CARTAS = {
 function claveEmpresa_(s) {
   return normalizar_(s)
     .replace(/\.(docx?|pdf)$/, '')
-    .replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|plantilla|empresa de transporte/g, ' ')
+    .replace(/preaviso|aviso|desvinculacion|terminacion|mutuo|acuerdo|requerimiento|prejuridico|de pago|modelo|plantilla|empresa de transporte/g, ' ')
     .replace(/(^|[^a-z])transport(e|es)?(?=[^a-z]|$)/g, ' ')
     .replace(/[^a-z]/g, '')
     .replace(/sas$/, '');
@@ -67,12 +76,15 @@ function carpetaEnviadas_() { return carpetaPorNombre_(CARTAS.CARPETA_ENVIADAS, 
 /** Tipo de carta según el nombre del archivo (sin palabra de tipo = preaviso, como las primeras plantillas). */
 function tipoPlantilla_(nombre) {
   const n = normalizar_(nombre).replace(/[^a-z]+/g, ' ');
+  if (/requerimiento|prejuridico/.test(n)) return 'requerimiento';
   if (/terminacion|mutuo/.test(n)) return 'mutuo';
   if (/preaviso/.test(n)) return 'preaviso';
   if (/(^| )aviso( |$)/.test(n)) return 'aviso';
   return 'preaviso';
 }
 function tipoCarta_(t) { return CARTAS.TIPOS[t] ? t : 'preaviso'; }
+/** Clave de la plantilla para un tipo y empresa: la de la empresa o, si el tipo es general, la única ('tipo:*'). */
+function clavePlantilla_(pl, tipo, empresa) { const k = tipo + ':' + claveEmpresa_(empresa); return pl[k] ? k : pl[tipo + ':*'] ? tipo + ':*' : k; }
 /** { 'tipo:empresa': File } con la plantilla más reciente de cada tipo y empresa (Word o Google Docs). */
 function plantillas_() {
   const out = {};
@@ -81,7 +93,7 @@ function plantillas_() {
     const f = it.next();
     if (f.isTrashed()) continue;
     if (f.getMimeType() !== MimeType.GOOGLE_DOCS && !/\.docx$/i.test(f.getName())) continue;
-    const e = claveEmpresa_(f.getName()), k = tipoPlantilla_(f.getName()) + ':' + e;
+    const t = tipoPlantilla_(f.getName()), e = CARTAS.TIPOS[t] && CARTAS.TIPOS[t].general ? '*' : claveEmpresa_(f.getName()), k = t + ':' + e;
     if (e && (!out[k] || f.getLastUpdated() > out[k].getLastUpdated())) out[k] = f;
   }
   return out;
@@ -234,6 +246,12 @@ function infoCartas_() {
 // ---------- Generación y envío ----------
 function cuerpoCorreoCarta_(r, tipo) {
   const p = 'margin:0 0 12px;font:14px/1.5 Arial,sans-serif;color:#1f2937', t = CARTAS.TIPOS[tipo];
+  if (tipo === 'requerimiento') return '<div style="max-width:620px">' +
+    '<p style="' + p + '">Señor(a) <b>' + esc_(titulo_(r.nombre)) + '</b>,</p>' +
+    '<p style="' + p + '">En nombre y por encargo de <b>' + esc_(r.empresa) + '</b>, le enviamos adjunto el <b>requerimiento prejurídico de pago</b> de las obligaciones del vehículo de placa <b>' + esc_(r.placa) + '</b>' +
+      (r.valorVencido > 0 ? ', por un valor de <b>' + cop_(r.valorVencido) + '</b>' : '') + '.</p>' +
+    '<p style="' + p + '">Cuenta con <b>cinco (5) días hábiles</b> desde el recibo de esta comunicación para realizar el pago o presentar los soportes o una propuesta de pago por escrito, respondiendo este correo o en ' + esc_(CARTAS.COLREC.direccion) + ' (9:00 a.m. a 4:00 p.m.).</p>' +
+    '<p style="' + p + '">Atentamente,<br><b>' + esc_(titulo_(CARTAS.COLREC.firmante)) + '</b><br>Consorcio Legal de Recaudo COLREC S.A.S.<br>' + CONFIG.CORREO_CARTERA + '</p></div>';
   return '<div style="max-width:620px">' +
     '<p style="' + p + '">Señor(a) <b>' + esc_(titulo_(r.nombre)) + '</b>,</p>' +
     (t.pedirFirma
@@ -254,6 +272,30 @@ function reemplazarEnDoc_(doc, valores) {
   Object.keys(valores).forEach(k => enTodo('«\\s*' + (k === 'Direccion' ? 'Direcci[oó]n' : k) + '\\s*»', valores[k]));
 }
 
+/** 1250000 -> 'UN MILLÓN DOSCIENTOS CINCUENTA MIL' (pesos colombianos, sin decimales) */
+function numeroEnLetras_(n) {
+  n = Math.floor(Math.abs(Number(n) || 0));
+  if (n === 0) return 'CERO';
+  const U = ['', 'UN', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE',
+    'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIÚN', 'VEINTIDÓS', 'VEINTITRÉS', 'VEINTICUATRO', 'VEINTICINCO',
+    'VEINTISÉIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE'];
+  const D = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+  const C = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+  const menorMil = x => {
+    if (x === 100) return 'CIEN';
+    const c = Math.floor(x / 100), r = x % 100;
+    const dec = r < 30 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? ' Y ' + U[r % 10] : '');
+    return [C[c], dec].filter(String).join(' ');
+  };
+  const partes = [];
+  const millones = Math.floor(n / 1e6), miles = Math.floor((n % 1e6) / 1000), resto = n % 1000;
+  if (millones) partes.push(millones === 1 ? 'UN MILLÓN' : (millones >= 1000 ? numeroEnLetras_(millones) : menorMil(millones)) + ' MILLONES');
+  if (miles) partes.push(miles === 1 ? 'MIL' : menorMil(miles) + ' MIL');
+  if (resto) partes.push(menorMil(resto));
+  // "un millón de pesos" / "dos millones de pesos" cuando no hay miles ni unidades
+  return partes.join(' ') + (millones && !miles && !resto ? ' DE' : '');
+}
+
 /** Crea el PDF de una placa. Devuelve { archivo (File), blob }. */
 function cedula_(s) { const d = String(s || '').replace(/\D/g, ''); return d ? d.replace(/\B(?=(\d{3})+(?!\d))/g, '.') : String(s || ''); }
 function crearPdfCarta_(r, contacto, plantillaId, tipo) {
@@ -263,9 +305,17 @@ function crearPdfCarta_(r, contacto, plantillaId, tipo) {
   const copia = DriveApp.getFileById(plantillaId).makeCopy('tmp ' + nombre, enviadas);
   try {
     const doc = DocumentApp.openById(copia.getId());
+    const valor = Math.round(Number(r.valorVencido) || 0), per = Number(r.periodosVencidos) || 0, C = CARTAS.COLREC;
+    const correo = correoValido_(r.correo) ? String(r.correo).trim() : correoValido_(contacto.correo) ? String(contacto.correo).trim() : '';
     reemplazarEnDoc_(doc, { Fecha: fechaLarga_(), Propietario: String(r.nombre || '').toUpperCase(), Placa: r.placa,
       Direccion: String(contacto.direccion || '').toUpperCase(), Ciudad: String(contacto.ciudad || '').toUpperCase(),
-      Cedula: cedula_(r.identificacion), Territorial: CARTAS.TERRITORIAL[claveEmpresa_(r.empresa)] || '____________________' });
+      Cedula: cedula_(r.identificacion), Territorial: CARTAS.TERRITORIAL[claveEmpresa_(r.empresa)] || '____________________',
+      // Requerimiento prejurídico (COLREC)
+      Correo: correo || 'No registra', Celular: String(r.celular || contacto.celular || '').trim() || 'No registra',
+      Empresa: String(r.empresa || '').toUpperCase(), NitEmpresa: CARTAS.NIT[claveEmpresa_(r.empresa)] || '____________',
+      Valor: String(valor).replace(/\B(?=(\d{3})+(?!\d))/g, '.'), ValorLetras: numeroEnLetras_(valor) + ' PESOS',
+      Periodo: per + ' periodo' + (per === 1 ? '' : 's') + ' vencido' + (per === 1 ? '' : 's') + (r.ultimoPeriodo ? ' (último pagado: ' + r.ultimoPeriodo + ')' : ''),
+      Firmante: C.firmante, CCFirmante: C.cedula ? 'C.C. No. ' + cedula_(C.cedula) : '', Cargo: C.cargo });
     doc.saveAndClose();
     const blob = copia.getAs('application/pdf').setName(nombre + '.pdf');
     const archivo = enviadas.createFile(blob);
@@ -293,7 +343,7 @@ function generarCartas_(p) {
     try {
       const r = regs[placa];
       if (!r) throw new Error('no está en el reporte de cartera');
-      const k = tipo + ':' + claveEmpresa_(r.empresa);
+      const k = clavePlantilla_(pl, tipo, r.empresa);
       if (!pl[k]) throw new Error('no hay plantilla de ' + T.nombre.toLowerCase() + ' para la empresa ' + r.empresa);
       if (!docs[k]) docs[k] = docPlantilla_(pl[k]);
       const c = contactos[placa] || {};
@@ -303,7 +353,7 @@ function generarCartas_(p) {
       let enviada = '';
       if (p.enviarCorreo && correo) {
         const asunto = T.asunto.replace('{placa}', r.placa).replace('{empresa}', r.empresa);
-        const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [pdf.blob], name: r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
+        const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [pdf.blob], name: T.remitente || r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
         if (CARTAS.CC) op.cc = CARTAS.CC;
         MailApp.sendEmail(correo, asunto, 'Adjuntamos el documento de ' + T.nombre.toLowerCase() + ' del vehículo ' + r.placa + '.', op);
         enviada = new Date();
@@ -357,7 +407,7 @@ function enviarCorreoCartas_(p) {
       const url = String(f[col('PDF')] || ''), m = url.match(/\/d\/([-\w]+)/) || url.match(/[?&]id=([-\w]+)/);
       if (!m) throw new Error('la carta no tiene PDF');
       const blob = DriveApp.getFileById(m[1]).getBlob();
-      const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [blob], name: r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
+      const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [blob], name: T.remitente || r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
       if (CARTAS.CC) op.cc = CARTAS.CC;
       MailApp.sendEmail(correo, T.asunto.replace('{placa}', placa).replace('{empresa}', r.empresa), 'Adjuntamos el documento de ' + T.nombre.toLowerCase() + ' del vehículo ' + placa + '.', op);
       const ahora = new Date();
@@ -390,8 +440,8 @@ function probarCarta() {
   const regs = leerCartera_();
   const r = PLACA ? regs.filter(x => x.placa === PLACA)[0] : regs.filter(x => x.periodosVencidos > 0)[0];
   if (!r) throw new Error('No hay cartera cargada (o la placa no está)');
-  const TIPO = 'preaviso';   // 'preaviso' | 'aviso' | 'mutuo'
-  const pl = plantillas_(), k = TIPO + ':' + claveEmpresa_(r.empresa);
+  const TIPO = 'preaviso';   // 'preaviso' | 'mutuo' | 'requerimiento'
+  const pl = plantillas_(), k = clavePlantilla_(pl, TIPO, r.empresa);
   console.log('Plantillas encontradas: ' + Object.keys(pl).map(x => x + ' <- ' + pl[x].getName()).join(' | ') + '  — carpeta: ' + carpetaPlantillas_().getUrl());
   if (!pl[k]) throw new Error('Falta la plantilla ' + k + ' en ' + carpetaPlantillas_().getUrl());
   const pdf = crearPdfCarta_(r, contactosParque_()[r.placa] || {}, docPlantilla_(pl[k]), TIPO);
