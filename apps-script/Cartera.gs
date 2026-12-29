@@ -25,6 +25,7 @@ const CONFIG = {
   CORREO_CARTERA:  'juridico@specialcar.com.co',
   CORREO_DIRECTOR: 'directortransporte@specialcar.com.co',
   CORREO_CEO:      'ceo@specialcar.com.co',
+  CORREO_GERENTE:  'gerente@specialcar.com.co',
   NOMBRE_REMITENTE: 'Cartera - Grupo Special Car',
   ZONA: 'America/Bogota',
   HORA_INFORME: 7,                 // hora (0-23) del envio automatico diario
@@ -57,7 +58,14 @@ const CONFIG = {
   // Nombre esperado del archivo de cada reporte (se descarta cualquier otro, p.ej. "Contratos_Total")
   ARCHIVOS_REPORTE: {
     '/Reportes/CarteraRodamiento': /cartera|rodamiento/i,
-    '/Reportes/ParqueAutomotor': /parque/i
+    '/Reportes/ParqueAutomotor': /parque/i,
+    '/Reportes/HistoricoPagos': /hist|pago|rodamiento|seguro|renovac/i
+  },
+  // Histórico de pagos del portal: se adjunta al informe diario de cartera (día anterior; el lunes, sábado y domingo)
+  HISTORICO_PAGOS: {
+    ruta: '/Reportes/HistoricoPagos',
+    tipos: ['Rodamientos', 'Seguros', 'Renovaciones'],   // "Tipo Informe" del portal: un archivo por cada uno
+    copias: ['directortransporte@specialcar.com.co', 'ceo@specialcar.com.co', 'gerente@specialcar.com.co']   // reciben el informe diario con estos adjuntos
   },
   CLAVE: ''                        // NO escribirla aqui: usar la propiedad del script CLAVE_APP (la app la pide una vez por navegador)
 };
@@ -762,6 +770,58 @@ function descargarReportes_(ruta, porEmpresa, urlsFijas, base) {
   if (b) return [b];
   throw new Error('Inició sesión pero no encontró la descarga en Excel de ' + ruta + '. Ejecuta el diagnóstico y comparte el registro, o configura la URL de descarga');
 }
+// ---------- Histórico de pagos (Rodamientos, Seguros, Renovaciones) ----------
+/** Día anterior; si hoy es lunes, de sábado a domingo. */
+function rangoHistorico_(ref) {
+  const hoy = ref ? new Date(ref) : new Date();
+  const dia = Number(Utilities.formatDate(hoy, CONFIG.ZONA, 'u'));   // 1 = lunes … 7 = domingo
+  const menos = n => new Date(hoy.getTime() - n * 864e5);
+  const ini = dia === 1 ? menos(2) : menos(1), fin = menos(1);
+  const f = (d, p) => Utilities.formatDate(d, CONFIG.ZONA, p);
+  return { iniCO: f(ini, 'dd/MM/yyyy'), finCO: f(fin, 'dd/MM/yyyy'), iniISO: f(ini, 'yyyy-MM-dd'), finISO: f(fin, 'yyyy-MM-dd'),
+    texto: dia === 1 ? 'sábado ' + f(ini, 'dd/MM/yyyy') + ' y domingo ' + f(fin, 'dd/MM/yyyy') : f(fin, 'dd/MM/yyyy') };
+}
+/** Descarga un Excel por cada tipo de informe. Devuelve { blobs, errores, rango }. */
+function descargarHistoricoPagos_(ref) {
+  const H = CONFIG.HISTORICO_PAGOS, rango = rangoHistorico_(ref), blobs = [], errores = [];
+  const jar = {}, pagina = iniciarSesionPortal_(jar, H.ruta), html = pagina.r.getContentText();
+  const esTipo = c => c.tipo === 'select' && (c.opciones || []).some(o => /rodamiento/i.test(o.texto));
+  const form = formularios_(html).filter(f => f.campos.some(esTipo))[0];
+  if (!form) throw new Error('No se encontró el formulario de ' + H.ruta + ' (¿cambió el portal? ejecuta diagnosticarHistoricoPagos)');
+  const selTipo = form.campos.filter(esTipo)[0];
+  const fechas = form.campos.filter(c => c.nombre && /fecha|desde|hasta|inicio|final/i.test(c.nombre) && /text|date|hidden/.test(c.tipo));
+  const fIni = fechas.filter(c => /inicio|ini\b|desde/i.test(c.nombre))[0] || fechas[0];
+  const fFin = fechas.filter(c => c !== fIni && /final|fin\b|hasta/i.test(c.nombre))[0] || fechas.filter(c => c !== fIni)[0];
+  const valorFecha = (c, co, iso) => c.tipo === 'date' ? iso : co;
+  H.tipos.forEach(tipo => {
+    try {
+      const o = (selTipo.opciones || []).filter(x => normalizar_(x.texto) === normalizar_(tipo))[0];
+      if (!o) throw new Error('el portal no tiene el tipo de informe "' + tipo + '"');
+      const extra = {}; extra[selTipo.nombre] = o.valor;
+      if (fIni) extra[fIni.nombre] = valorFecha(fIni, rango.iniCO, rango.iniISO);
+      if (fFin) extra[fFin.nombre] = valorFecha(fFin, rango.finCO, rango.finISO);
+      probarIntentos_._vistos = {};
+      const b = probarIntentos_(jar, intentosDescarga_(html, pagina, H.ruta, extra, true), 'HistoricoPagos_' + tipo, H.ruta);
+      if (!b) throw new Error('no se encontró la descarga en Excel');
+      const ext = (String(b.getName()).match(/\.(xlsx?|csv)$/i) || ['.xlsx'])[0];
+      blobs.push(b.setName('HistoricoPagos_' + tipo + '_' + rango.iniISO + (rango.finISO !== rango.iniISO ? '_a_' + rango.finISO : '') + ext));
+    } catch (e) { errores.push(tipo + ': ' + (e && e.message || e)); }
+  });
+  return { blobs: blobs, errores: errores, rango: rango };
+}
+/** Para el editor: muestra el formulario del portal y prueba la descarga del día anterior. */
+function diagnosticarHistoricoPagos() {
+  const H = CONFIG.HISTORICO_PAGOS, jar = {}, pagina = iniciarSesionPortal_(jar, H.ruta);
+  console.log('Página: ' + pagina.url + ' (' + pagina.code + ')');
+  formularios_(pagina.r.getContentText()).forEach((f, i) => console.log('Formulario ' + i + ' acción=' + f.action + ' método=' + f.metodo + '\n' +
+    f.campos.filter(c => c.nombre).map(c => '  ' + c.tipo + ' ' + c.nombre + ' = "' + c.valor + '"' + (c.opciones ? ' opciones: ' + c.opciones.map(o => o.texto + '=' + o.valor).slice(0, 12).join(' | ') : '')).join('\n')));
+  _registroIntentos = [];
+  const r = descargarHistoricoPagos_();
+  console.log('Rango: ' + r.rango.texto + '\nArchivos: ' + r.blobs.map(b => b.getName() + ' (' + b.getBytes().length + ' bytes)').join(', ') + (r.errores.length ? '\nErrores: ' + r.errores.join(' / ') : ''));
+  console.log('Intentos:\n' + _registroIntentos.join('\n'));
+  _registroIntentos = null;
+}
+
 function descargarDelPortal_() {
   return descargarReportes_(CONFIG.PORTAL_REPORTE, false, CONFIG.PORTAL_URL_DESCARGA ? [CONFIG.PORTAL_URL_DESCARGA] : [], 'CarteraRodamientos')[0];
 }
@@ -1122,7 +1182,7 @@ function csvCartera_(regs, acs) {
   return Utilities.newBlob('﻿' + csv, 'text/csv', 'cartera_' + hoyISO_() + '.csv');
 }
 
-/** Informe de cartera por placa: Para juridico@, CC directortransporte@ */
+/** Informe de cartera por placa: Para juridico@, CC directortransporte@, ceo@ y gerente@, con el histórico de pagos del portal */
 function enviarInformeCartera() {
   const regs = leerCartera_(), acs = leerAcuerdos_();
   const corte = PropertiesService.getScriptProperties().getProperty('CARTERA_CORTE');
@@ -1130,13 +1190,24 @@ function enviarInformeCartera() {
   const conSaldo = regs.filter(r => r.valorVencido > 0);
   const total = conSaldo.reduce((s, r) => s + r.valorVencido, 0);
   const asunto = '[CARTERA DIARIA] ' + conSaldo.length + ' placas con saldo · ' + cop_(total) + ' · ' + fmt_(hoyISO_());
+  // Histórico de pagos del portal (Rodamientos, Seguros, Renovaciones): si falla, el informe sale igual con la nota
+  let hist = null, notaHist = '';
+  if (CONFIG.HISTORICO_PAGOS && CONFIG.DESCARGAR_DEL_PORTAL) {
+    try { hist = descargarHistoricoPagos_(); } catch (e) { hist = { blobs: [], errores: [String(e && e.message || e)], rango: rangoHistorico_() }; }
+    const ok = hist.blobs.map(b => b.getName().split('_')[1]);
+    notaHist = '<div style="margin:0 0 12px;padding:8px 12px;border-radius:6px;font:13px Arial,sans-serif;background:' + (hist.errores.length ? '#fef2f2;color:#991b1b' : '#ecfdf5;color:#065f46') + '">' +
+      '<b>Histórico de pagos del ' + esc_(hist.rango.texto) + '</b>' + (ok.length ? ' — adjuntos: ' + esc_(ok.join(', ')) : '') +
+      (hist.errores.length ? '<br>No se pudo descargar: ' + esc_(hist.errores.join(' / ')) : '') + '</div>';
+  }
+  const copias = [CONFIG.CORREO_DIRECTOR].concat((CONFIG.HISTORICO_PAGOS && CONFIG.HISTORICO_PAGOS.copias) || [])
+    .filter((c, i, a) => c && a.indexOf(c) === i && c !== CONFIG.CORREO_CARTERA);
   MailApp.sendEmail(CONFIG.CORREO_CARTERA, asunto, 'Informe diario de cartera. Abre este correo en un cliente que muestre HTML o revisa los adjuntos.', {
-    htmlBody: htmlInformeCartera_(regs, acs, corte, CONFIG.MAX_FILAS_CORREO),
-    cc: CONFIG.CORREO_DIRECTOR,
+    htmlBody: notaHist + htmlInformeCartera_(regs, acs, corte, CONFIG.MAX_FILAS_CORREO),
+    cc: copias.join(','),
     name: CONFIG.NOMBRE_REMITENTE,
-    attachments: [pdf_(htmlInformeCartera_(regs, acs, corte, 0), 'Informe_cartera_' + hoyISO_()), csvCartera_(regs, acs)]
+    attachments: [pdf_(htmlInformeCartera_(regs, acs, corte, 0), 'Informe_cartera_' + hoyISO_()), csvCartera_(regs, acs)].concat(hist ? hist.blobs : [])
   });
-  return { ok: true, placas: conSaldo.length, total: total };
+  return { ok: true, placas: conSaldo.length, total: total, historico: hist ? { archivos: hist.blobs.map(b => b.getName()), errores: hist.errores } : null };
 }
 
 /** Informe de acuerdos: Para juridico@, CC directortransporte@ y ceo@ */
