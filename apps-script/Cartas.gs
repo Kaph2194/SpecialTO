@@ -33,7 +33,7 @@ const CARTAS = {
                 pedirFirma: true }
   },
   // Dirección Territorial del Ministerio de Transporte de cada empresa («Territorial» en la carta de mutuo acuerdo)
-  TERRITORIAL: { specialcarpremium: 'Cesar' },
+  TERRITORIAL: { specialcarpremium: 'Cesar', specialcarexpress: 'Cesar', specialcar: 'Magdalena', legality: 'Magdalena', rodandoexpress: 'Magdalena', rodandoexpressplus: 'Magdalena' },
   CC: '',                        // copia de cada carta (p.ej. 'directortransporte@specialcar.com.co'); vacío = sin copia
   COMPARTIR_ENLACE: true,        // el PDF queda visible para quien tenga el enlace (lo necesita el WhatsApp)
   CAMBIAR_ESTADO: true,          // preaviso: Activo -> Notificado; aviso: Activo/Notificado -> Desvinculación
