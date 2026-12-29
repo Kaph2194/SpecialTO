@@ -203,7 +203,7 @@ function whatsappCarta(id){
   const cel=u.celular||contactoCarta(r).celular, tel=telWhatsapp(cel);
   if(!tel) return mostrarToast('El afiliado no tiene un celular válido','error');
   const msg=textoWhatsappCarta(u,r);
-  window.open(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`,'_blank','noopener');
+  abrirWhatsapp(tel,msg);
   u.whatsapp=new Date().toISOString(); guardarCartasLS();
   registrarGestion({placa:u.placa,medio:'WhatsApp',resultado:'Mensaje enviado',mensaje:msg,nota:`WhatsApp con la carta de preaviso a ${cel}`});
   llamarBackendCartera({accion:'marcarWhatsappCarta',id:u.id}).catch(e=>console.warn('marcar WhatsApp carta',e));

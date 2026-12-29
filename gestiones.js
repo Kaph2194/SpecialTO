@@ -106,6 +106,17 @@ function itemsAgendaGestiones(){
 }
 
 // ---------- Mensaje con el estado de cuenta ----------
+// WhatsApp: en computador abre WhatsApp Web directo (sin la página intermedia de wa.me)
+// y siempre en la MISMA pestaña; en el celular abre la app. Requiere WhatsApp Web
+// vinculado una vez (código QR) con el celular que envía.
+const ES_MOVIL = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent||'');
+function abrirWhatsapp(tel,msg){
+  const t=String(tel||'').replace(/\D/g,''), txt=encodeURIComponent(msg||'');
+  const url=ES_MOVIL?`https://wa.me/${t}?text=${txt}`:`https://web.whatsapp.com/send?phone=${t}&text=${txt}`;
+  const w=window.open(url,ES_MOVIL?'_blank':'whatsapp_specialcar');
+  try{ if(w){ w.opener=null; w.focus(); } }catch(e){}
+  return w;
+}
 function plantillaMensaje(r){
   const ac=acuerdoActivoDePlaca(r.placa);
   const nombre=(r.nombre||'').toLowerCase().replace(/\b\w/g,c=>c.toUpperCase());
@@ -191,7 +202,7 @@ function enviarWhatsAppGestion(placa){
   const r=cartera.registros.find(x=>x.placa===placa); if(!r) return;
   let tel=String(r.celular||'').replace(/\D/g,''); if(tel.length===10) tel='57'+tel;
   const msg=document.getElementById('gs_mensaje').value.trim();
-  window.open(`https://wa.me/${tel}?text=${encodeURIComponent(msg)}`,'_blank','noopener');
+  abrirWhatsapp(tel,msg);
   registrarGestion({placa,medio:'WhatsApp',resultado:'Mensaje enviado',mensaje:msg,nota:`WhatsApp a ${r.celular}`,proximaFecha:_proxForm()});
   mostrarToast('Se abrió WhatsApp con el mensaje y quedó registrado','success');
   abrirGestion(placa);
