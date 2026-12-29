@@ -179,6 +179,7 @@ async function cargarCarteraDesdeBackend(forzar){
         soloLocales.filter(x=>!_acuerdosPendientes.has(x.id)).forEach(x=>sincronizarAcuerdo(x));
       }
       if(Array.isArray(r.gestiones)&&typeof aplicarGestionesBackend==='function'){ aplicarGestionesBackend(r.gestiones); cambio=true; }
+      if(Array.isArray(r.cartas)&&typeof aplicarCartasBackend==='function') aplicarCartasBackend(r.cartas);
       if(r.estados&&typeof r.estados==='object'){
         const locales=estadosPlaca; estadosPlaca={...r.estados};
         _estadosPendientes.forEach(p=>{ if(locales[p]) estadosPlaca[p]=locales[p]; });
@@ -505,9 +506,9 @@ function abrirModalCartera(titulo,html,botones){
   document.getElementById('modalCarteraTitulo').textContent=titulo;
   document.getElementById('modalCarteraContenido').innerHTML=html;
   document.getElementById('modalCarteraFooter').innerHTML=`<button class="btn btn-outline-dark" onclick="cerrarModalCartera()">Cerrar</button>`+(botones||'');
-  document.getElementById('modalCartera').classList.remove('hidden');
+  document.getElementById('modalCartera').classList.remove('hidden','modal-cartas');
 }
-function cerrarModalCartera(){ document.getElementById('modalCartera').classList.add('hidden'); _acuerdoEnEdicion=null; if(_renderPendiente) setTimeout(refrescarVistaCartera,50); }
+function cerrarModalCartera(){ if(typeof _cartasOcupado!=='undefined'&&_cartasOcupado) return; document.getElementById('modalCartera').classList.add('hidden'); _acuerdoEnEdicion=null; if(_renderPendiente) setTimeout(refrescarVistaCartera,50); }
 
 // ===== CREAR / EDITAR ACUERDO =====
 function abrirNuevoAcuerdo(placa){

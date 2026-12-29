@@ -24,6 +24,8 @@ const RESULTADOS_GESTION = [
   {t:'Contestó – no reconoce la deuda', c:'res-warn', ico:'❓'},
   {t:'Dice que ya pagó (verificar)', c:'res-warn', ico:'🔎'},
   {t:'Visita realizada', c:'res-info', ico:'🚶'},
+  {t:'Carta enviada por correo', c:'res-info', ico:'📨'},
+  {t:'Carta generada', c:'res-info', ico:'📃'},
   {t:'Otro', c:'res-info', ico:'•'}
 ];
 const infoResultado = t => RESULTADOS_GESTION.find(r=>r.t===t) || {t:t||'—', c:'res-info', ico:'•'};
