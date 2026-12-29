@@ -388,3 +388,12 @@ details summary{cursor:pointer;margin-top:4px}
 .cartas-tipo span{display:block;font-size:11.5px;color:#6b7280;margin-top:2px}
 .cartas-tipo.activo{border-color:#1e3a5f;background:#eef3fa;box-shadow:inset 0 0 0 1px #1e3a5f}
 .cartas-tipo:disabled{opacity:.6;cursor:default}
+/* WhatsApp automático */
+.wa-panel{display:flex;gap:14px;align-items:center;justify-content:space-between;border:1px solid var(--g200,#e5e7eb);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:13px;background:#fafafa}
+.wa-panel.wa-ok{background:#ecfdf5;border-color:#a7f3d0}
+.wa-panel.wa-qr{background:#fffbeb;border-color:#fcd34d;justify-content:flex-start;align-items:flex-start}
+.wa-panel.wa-apagado,.wa-panel.wa-error{background:#fef2f2;border-color:#fecaca}
+.wa-qr-img{background:#fff;padding:8px;border-radius:6px;min-width:200px;min-height:200px}
+.wa-pasos{margin:6px 0 6px 18px;padding:0}
+.wa-acciones{white-space:nowrap}
+#modalCarteraFooter .btn-wa-manual{padding:8px 10px}

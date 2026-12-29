@@ -73,7 +73,7 @@ function doPost(e) {
     const p = JSON.parse(e.postData.contents || '{}');
     const claveApp = CONFIG.CLAVE || PropertiesService.getScriptProperties().getProperty('CLAVE_APP');
     if (claveApp && p.clave !== claveApp) return json_({ error: 'clave invalida' });
-    const disparador = asegurarDisparador_();
+    const disparador = /^bot/.test(p.accion || '') ? true : asegurarDisparador_();   // el bot consulta seguido: no revisar disparadores en cada llamada
     switch (p.accion) {
       case 'ping':                 return json_({ ok: true, cuenta: Session.getEffectiveUser().getEmail(), disparador: disparador, placas: leerCartera_().length, hoja: libro_().getUrl(), carpeta: urlCarpetaImportar_() });
       case 'obtenerCartera':       return json_(obtenerTodo_(p));
@@ -92,6 +92,13 @@ function doPost(e) {
       case 'generarCartas':        return json_(generarCartas_(p));
       case 'marcarWhatsappCarta':  return json_(marcarWhatsappCarta_(p));
       case 'enviarCorreoCartas':   return json_(enviarCorreoCartas_(p));
+      case 'waEstado':             return json_(waEstado_());
+      case 'waEncolar':            return json_(waEncolar_(p));
+      case 'waCancelar':           return json_(waCancelar_(p));
+      case 'waDesvincular':        return json_(waDesvincular_());
+      case 'botLatido':            return json_(botLatido_(p));
+      case 'botTomar':             return json_(botTomar_());
+      case 'botResultado':         return json_(botResultado_(p));
       default: return json_({ error: 'accion desconocida: ' + p.accion });
     }
   } catch (err) {

@@ -1,0 +1,14 @@
+{
+  "name": "specialcar-whatsapp-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Bot de WhatsApp para enviar las cartas de cartera de SpecialCar (QR desde la página de cartera)",
+  "type": "module",
+  "main": "index.js",
+  "scripts": { "start": "node index.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.3.1",
+    "pino": "^9.0.0"
+  }
+}

@@ -1,2 +1,5 @@
 cartera_data.js
 *.xlsx
+whatsapp-bot/config.json
+whatsapp-bot/sesion/
+whatsapp-bot/node_modules/
