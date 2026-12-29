@@ -112,7 +112,7 @@ ciudad del propietario) y con la **plantilla Word de la empresa de afiliación**
 **Uso:**
 1. Elegir **periodos vencidos ≥** (por defecto 3) y, si se quiere, la empresa. El resumen muestra por empresa cuántas placas, la deuda y cuántas no tienen correo, dirección o celular.
 2. Por defecto se excluyen placas en Desvinculación/Radicado o con carta en los últimos 30 días.
-3. **✉️ Generar y enviar por correo**: crea el PDF con la plantilla de su empresa, lo guarda en *SpecialCar Cartera - Cartas enviadas/<Empresa>*, lo envía desde juridico@ al correo del afiliado (si no tiene en cartera, usa el del parque), lo registra en la pestaña **Cartas** y como gestión, y la placa pasa a **Notificado**.
+3. **Orden de envío: 1 · Generar cartas → 2 · Siguiente WhatsApp → 3 · Enviar por correo.** Generar crea el PDF con la plantilla de su empresa, lo guarda en *SpecialCar Cartera - Cartas enviadas/<Empresa>*, lo envía desde juridico@ al correo del afiliado (si no tiene en cartera, usa el del parque), lo registra en la pestaña **Cartas** y como gestión, y la placa pasa a **Notificado**.
 4. **💬 Siguiente WhatsApp**: abre WhatsApp con el mensaje y el enlace de la carta del siguiente afiliado; se envía con un clic y queda registrado. El texto se puede editar en *Texto del WhatsApp*.
 
 El PDF queda visible para quien tenga el enlace (necesario para que el afiliado lo abra desde WhatsApp). Para no compartir enlaces, poner `COMPARTIR_ENLACE: false` en `Cartas.gs` (el WhatsApp seguirá saliendo, pero el afiliado no podrá abrir el enlace). Para copiar cada carta a otra persona: `CC` en `Cartas.gs`.

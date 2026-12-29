@@ -91,6 +91,7 @@ function doPost(e) {
       case 'infoCartas':           return json_(infoCartas_());
       case 'generarCartas':        return json_(generarCartas_(p));
       case 'marcarWhatsappCarta':  return json_(marcarWhatsappCarta_(p));
+      case 'enviarCorreoCartas':   return json_(enviarCorreoCartas_(p));
       default: return json_({ error: 'accion desconocida: ' + p.accion });
     }
   } catch (err) {

@@ -182,13 +182,51 @@ function pendientesWhatsapp(){
     return c.pdf&&!c.whatsapp&&c.fecha&&diasDesde(c.fecha)<=DIAS_CARTA_RECIENTE&&telWhatsapp(c.celular||contactoCarta(r).celular);
   });
 }
+// Orden: 1) generar la carta (PDF)  2) WhatsApp con el enlace  3) correo con el PDF
+function pendientesCorreo(){
+  const tipo=tipoCartaActual(), emp=_filtrosCartas().empresa, vistas=new Set();
+  return cartasAfiliados.filter(c=>tipoDe(c)===tipo).sort((a,b)=>String(b.fecha).localeCompare(String(a.fecha))).filter(c=>{
+    if(vistas.has(c.placa)) return false; vistas.add(c.placa);
+    const r=cartera.registros.find(x=>x.placa===c.placa)||{};
+    if(emp&&(r.empresa||c.empresa)!==emp) return false;
+    if(!c.pdf||c.enviadaCorreo||!c.fecha||diasDesde(c.fecha)>DIAS_CARTA_RECIENTE) return false;
+    if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.correo||'').trim())) return false;
+    return !!c.whatsapp || !telWhatsapp(c.celular||contactoCarta(r).celular);   // primero el WhatsApp (salvo que no tenga celular)
+  });
+}
 function renderPieCartas(){
   const pie=document.getElementById('modalCarteraFooter'); if(!pie||!_cartasInfo||!document.getElementById('modalCartera').classList.contains('modal-cartas')) return;
-  const n=_cartasSel.size, wa=pendientesWhatsapp().length, ocup=_cartasOcupado;
+  const n=_cartasSel.size, wa=pendientesWhatsapp().length, co=pendientesCorreo().length, ocup=_cartasOcupado;
   pie.innerHTML=`<button class="btn btn-outline-dark" onclick="cerrarModalCartera()" ${ocup?'disabled':''}>Cerrar</button>
-    <button class="btn btn-outline-dark" onclick="generarCartasSeleccion(false)" ${n&&!ocup?'':'disabled'} title="Crea los PDF sin enviar correos">📄 Solo generar PDF (${n})</button>
-    <button class="btn btn-dark" onclick="generarCartasSeleccion(true)" ${n&&!ocup?'':'disabled'} title="Crea el PDF y lo envía al correo del afiliado desde juridico@">✉️ Generar y enviar por correo (${n})</button>
-    <button class="btn btn-wa" onclick="siguienteWhatsapp()" ${wa&&!ocup?'':'disabled'} title="Abre el WhatsApp del siguiente afiliado que ya tiene carta y aún no tiene mensaje">💬 Siguiente WhatsApp (${wa})</button>`;
+    <button class="btn btn-dark" onclick="generarCartasSeleccion(false)" ${n&&!ocup?'':'disabled'} title="Crea la carta en PDF de cada placa seleccionada (todavía no envía nada)">1 · 📄 Generar cartas (${n})</button>
+    <button class="btn btn-wa" onclick="siguienteWhatsapp()" ${wa&&!ocup?'':'disabled'} title="Abre el WhatsApp del siguiente afiliado con el mensaje y el enlace de su carta">2 · 💬 Siguiente WhatsApp (${wa})</button>
+    <button class="btn btn-dark" onclick="enviarCorreosCartas()" ${co&&!ocup?'':'disabled'} title="Envía la carta en PDF al correo de quienes ya recibieron el WhatsApp (o no tienen celular)">3 · ✉️ Enviar por correo (${co})</button>`;
+}
+async function enviarCorreosCartas(){
+  if(_cartasOcupado) return;
+  const lista=pendientesCorreo(); if(!lista.length) return;
+  const sinWa=pendientesWhatsapp().length;
+  if(!confirm(`Se enviarán ${lista.length} carta(s) de ${TIPOS_CARTA[tipoCartaActual()].t.toLowerCase()} por correo desde ${CARTERA_CORREOS.cartera}, a quienes ya recibieron el WhatsApp o no tienen celular.`+(sinWa?`\n(${sinWa} siguen pendientes de WhatsApp y no se incluyen.)`:'')+'\n\n¿Continuar?')) return;
+  _cartasOcupado=true; let hechas=0, cola=lista.map(c=>c.id), vueltas=0; const errores=[];
+  try{
+    while(cola.length&&vueltas++<lista.length+5){
+      const lote=cola.splice(0,8);
+      _cartasProgreso=`⏳ Enviando correos… ${hechas} de ${lista.length}. No cierres esta ventana.`; renderCartas();
+      let r;
+      try{ r=await llamarBackendCartera({accion:'enviarCorreoCartas',ids:lote,usuario:CARTERA_CORREOS.cartera}); }
+      catch(e){ lote.forEach(id=>errores.push({placa:(cartasAfiliados.find(c=>c.id===id)||{}).placa,error:e.message})); continue; }
+      (r.hechas||[]).forEach(h=>{ const c=cartasAfiliados.find(x=>x.id===h.id); if(c) c.enviadaCorreo=h.fecha||new Date().toISOString(); hechas++; });
+      (r.errores||[]).forEach(x=>errores.push(x));
+      if(r.pendientes&&r.pendientes.length) cola=r.pendientes.concat(cola);
+      guardarCartasLS();
+    }
+  }finally{
+    _cartasOcupado=false;
+    _cartasProgreso=`✅ ${hechas} correo(s) enviados.`+(errores.length?` ⚠️ ${errores.length} con error: `+errores.map(e=>`${e.placa} (${e.error})`).join('; '):'');
+    renderCartas();
+    mostrarToast(`${hechas} correo(s) enviados`+(errores.length?`, ${errores.length} con error`:''),errores.length?'error':'success');
+    cargarCarteraDesdeBackend(true);
+  }
 }
 
 // ---------- Generar y enviar ----------
@@ -228,7 +266,7 @@ async function generarCartasSeleccion(enviarCorreo){
     }
   }finally{
     _cartasOcupado=false;
-    _cartasProgreso=`✅ ${hechas} carta(s) ${enviarCorreo?'generadas y enviadas':'generadas'}.`+(hechas?' Ahora envía los WhatsApp con «Siguiente WhatsApp».':'')+
+    _cartasProgreso=`✅ ${hechas} carta(s) ${enviarCorreo?'generadas y enviadas':'generadas'}.`+(hechas?' Paso 2: envía los WhatsApp con «Siguiente WhatsApp»; paso 3: «Enviar por correo».':'')+
       (errores.length?` ⚠️ ${errores.length} con error: `+errores.map(e=>`${e.placa} (${e.error})`).join('; '):'');
     renderCartas();
     mostrarToast(`${hechas} carta(s) listas`+(errores.length?`, ${errores.length} con error`:''),errores.length?'error':'success');
@@ -242,7 +280,7 @@ function textoWhatsappCarta(u,r){
   const t=tipoDe(u), el=document.getElementById('cartasMsgWa');
   const plantilla=(el&&t===tipoCartaActual()&&el.value)||msgWaDe(t);
   const val={ nombre, empresa:r.empresa||u.empresa||'', placa:u.placa, enlace:u.pdf, periodos:String(Number(r.periodosVencidos)||0), valor:fmtCOP(r.valorVencido),
-    correo:u.enviadaCorreo&&u.correo?` a su correo (${u.correo})`:'' };
+    correo:u.correo?` (también se la enviaremos a su correo ${u.correo})`:'' };
   return plantilla.replace(/\{(\w+)\}/g,(m,k)=>k in val?val[k]:m);
 }
 function whatsappCarta(id){
