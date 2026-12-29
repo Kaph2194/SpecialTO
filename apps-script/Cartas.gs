@@ -94,7 +94,7 @@ function plantillas_() {
 function docPlantilla_(f) {
   if (f.getMimeType() === MimeType.GOOGLE_DOCS) return f.getId();
   const props = PropertiesService.getScriptProperties();
-  const clave = 'PLANTILLA2_' + f.getId(), marca = String(f.getLastUpdated().getTime()) + '-' + CARTAS.MAX_LINEAS_EN_BLANCO + '-v3';
+  const clave = 'PLANTILLA2_' + f.getId(), marca = String(f.getLastUpdated().getTime()) + '-' + CARTAS.MAX_LINEAS_EN_BLANCO + '-v4';
   const guardado = String(props.getProperty(clave) || '').split('|');
   if (guardado[0] === marca && guardado[1]) {
     try { if (!DriveApp.getFileById(guardado[1]).isTrashed()) return guardado[1]; } catch (e) {}
@@ -138,6 +138,14 @@ function compactarLineasEnBlanco_(docId) {
       // las líneas vacías que quedan se hacen más bajas (en Google Docs ocupan más que en Word)
       try { el.setSpacingBefore(0); el.setSpacingAfter(0); const a = {}; a[DocumentApp.Attribute.FONT_SIZE] = 7; el.setAttributes(a); } catch (e) {}
     } else seguidos = 0;
+  }
+  // las líneas vacías al final del documento crean una hoja en blanco: se quitan (Docs exige dejar el último párrafo, que queda mínimo)
+  for (let i = body.getNumChildren() - 1; i >= 0; i--) {
+    const el = body.getChild(i);
+    if (!vacio(el)) break;
+    if (i === body.getNumChildren() - 1 && i > 0 && vacio(body.getChild(i - 1))) { body.removeChild(body.getChild(i - 1)); quitados++; continue; }
+    if (i === body.getNumChildren() - 1) { try { el.setSpacingBefore(0); el.setSpacingAfter(0); el.setLineSpacing(0.5); const a = {}; a[DocumentApp.Attribute.FONT_SIZE] = 1; el.setAttributes(a); } catch (e) {} }
+    break;
   }
   doc.saveAndClose();
   return quitados;
