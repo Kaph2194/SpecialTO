@@ -330,6 +330,47 @@ function generarCartas_(p) {
   return { ok: true, hechas: hechas, errores: errores, pendientes: pendientes };
 }
 
+/**
+ * Paso 3 (después del WhatsApp): envía por correo cartas ya generadas, con su mismo PDF.
+ * p = { ids:[id de la pestaña Cartas], usuario }
+ */
+function enviarCorreoCartas_(p) {
+  const inicio = Date.now(), ids = (p.ids || []).map(String);
+  if (!ids.length) throw new Error('No hay cartas para enviar');
+  const h = hoja_('Cartas', ENC_CARTAS), n = h.getLastRow() - 1;
+  const filas = n > 0 ? h.getRange(2, 1, n, ENC_CARTAS.length).getValues() : [];
+  const col = nombre => ENC_CARTAS.indexOf(nombre);
+  const regs = {}; leerCartera_().forEach(r => regs[r.placa] = r);
+  const porNombre = {}; Object.keys(CARTAS.TIPOS).forEach(t => porNombre[CARTAS.TIPOS[t].nombre] = t);
+  const usuario = p.usuario || CONFIG.CORREO_CARTERA, hechas = [], errores = [], pendientes = [];
+  ids.forEach(id => {
+    if (Date.now() - inicio > CARTAS.SEGUNDOS_MAX * 1000) { pendientes.push(id); return; }
+    const i = filas.findIndex(f => String(f[0]) === id);
+    try {
+      if (i < 0) throw new Error('carta no encontrada');
+      const f = filas[i], placa = String(f[col('Placa')]).toUpperCase();
+      if (f[col('Enviada por correo')]) { hechas.push({ id: id, placa: placa, yaEnviada: true }); return; }
+      const correo = String(f[col('Correo')] || '').trim();
+      if (!correoValido_(correo)) throw new Error('sin correo válido');
+      const tipo = porNombre[String(f[col('Tipo')])] || 'preaviso', T = CARTAS.TIPOS[tipo];
+      const r = regs[placa] || { placa: placa, nombre: f[col('Afiliado')], empresa: f[col('Empresa')], valorVencido: Number(f[col('Deuda')]) || 0, periodosVencidos: Number(f[col('Periodos vencidos')]) || 0 };
+      const url = String(f[col('PDF')] || ''), m = url.match(/\/d\/([-\w]+)/) || url.match(/[?&]id=([-\w]+)/);
+      if (!m) throw new Error('la carta no tiene PDF');
+      const blob = DriveApp.getFileById(m[1]).getBlob();
+      const op = { htmlBody: cuerpoCorreoCarta_(r, tipo), attachments: [blob], name: r.empresa + ' - Jurídico', replyTo: CONFIG.CORREO_CARTERA };
+      if (CARTAS.CC) op.cc = CARTAS.CC;
+      MailApp.sendEmail(correo, T.asunto.replace('{placa}', placa).replace('{empresa}', r.empresa), 'Adjuntamos el documento de ' + T.nombre.toLowerCase() + ' del vehículo ' + placa + '.', op);
+      const ahora = new Date();
+      h.getRange(i + 2, col('Enviada por correo') + 1).setValue(ahora);
+      guardarGestion_({ id: 'GM' + id, fecha: ahora.toISOString(), placa: placa, nombre: r.nombre, empresa: r.empresa, medio: 'Correo', resultado: 'Carta enviada por correo',
+        valorDeuda: r.valorVencido, periodos: r.periodosVencidos, usuario: usuario, nota: T.nombre + ' enviada a ' + correo, mensaje: 'Carta: ' + f[col('PDF')] });
+      hechas.push({ id: id, placa: placa, fecha: ahora.toISOString() });
+    } catch (e) { errores.push({ id: id, placa: i >= 0 ? String(filas[i][col('Placa')]) : '', error: String(e && e.message || e) }); }
+  });
+  tocarVersion_();
+  return { ok: true, hechas: hechas, errores: errores, pendientes: pendientes };
+}
+
 /** La app abrió el WhatsApp de una carta: se marca la fecha (la gestión la registra la app). */
 function marcarWhatsappCarta_(p) {
   const h = hoja_('Cartas', ENC_CARTAS);
