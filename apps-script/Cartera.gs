@@ -88,6 +88,9 @@ function doPost(e) {
       case 'guardarAcuerdo':       return json_(guardarAcuerdo_(p.acuerdo));
       case 'enviarInformeCartera': return json_(enviarInformeCartera());
       case 'enviarInformeAcuerdos':return json_(enviarInformeAcuerdos());
+      case 'infoCartas':           return json_(infoCartas_());
+      case 'generarCartas':        return json_(generarCartas_(p));
+      case 'marcarWhatsappCarta':  return json_(marcarWhatsappCarta_(p));
       default: return json_({ error: 'accion desconocida: ' + p.accion });
     }
   } catch (err) {
@@ -246,7 +249,7 @@ function obtenerTodo_(p) {
   if (p && p.version && p.version === version) return { sinCambios: true, version: version };
   return { version: version, fechaCorte: props.getProperty('CARTERA_CORTE'), archivo: props.getProperty('CARTERA_ARCHIVO'),
     cargado: props.getProperty('CARTERA_CARGA'), origen: props.getProperty('CARTERA_ORIGEN'),
-    registros: leerCartera_(), acuerdos: leerAcuerdos_(), estados: leerEstados_(), gestiones: leerGestiones_(), cuenta: Session.getEffectiveUser().getEmail(),
+    registros: leerCartera_(), acuerdos: leerAcuerdos_(), estados: leerEstados_(), gestiones: leerGestiones_(), cartas: (typeof leerCartas_ === 'function' ? leerCartas_() : []), cuenta: Session.getEffectiveUser().getEmail(),
     carpeta: props.getProperty('CARPETA_IMPORTAR_URL') || '' };
 }
 
@@ -1193,6 +1196,7 @@ function configurarTodo() {
   verificarPermisos();
   console.log(instalarDisparadores());
   console.log('Carpeta de carga automatica: ' + carpetaImportar_().getUrl());
+  if (typeof carpetaPlantillas_ === 'function') console.log('Plantillas de cartas (subir aquí los Word de cada empresa): ' + carpetaPlantillas_().getUrl());
   const props = PropertiesService.getScriptProperties();
   if (!props.getProperty('PORTAL_USUARIO')) console.warn('Falta PORTAL_USUARIO / PORTAL_CLAVE en Propiedades del script: la descarga del portal queda desactivada.');
   console.log('Importacion: ' + JSON.stringify(importarCarteraAutomatica(true)));

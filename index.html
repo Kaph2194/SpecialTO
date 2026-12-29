@@ -194,6 +194,7 @@
         <button class="btn btn-sm btn-outline-dark" onclick="importarDelPortalAhora()" title="Descarga el reporte del portal SGT (y revisa correo y carpeta) ahora mismo">🔄 Actualizar desde el portal</button>
         <button class="btn btn-sm btn-outline-dark" onclick="document.getElementById('inputArchivoCartera').click()">📤 Cargar Cartera</button>
         <input type="file" id="inputArchivoCartera" accept=".xlsx,.xls,.csv" style="display:none" onchange="onArchivoCarteraSeleccionado(event)" />
+        <button class="btn btn-sm btn-dark" onclick="abrirCartas()" title="Cruce de cartera con el parque automotor: carta de la empresa de afiliación por correo y WhatsApp">✉️ Cartas a afiliados</button>
         <button class="btn btn-sm btn-outline-dark" onclick="verInforme('cartera')">👁 Ver informe diario</button>
         <button class="btn btn-sm btn-dark" onclick="enviarInforme('cartera')" title="De juridico@ con copia a directortransporte@">✉️ Enviar informe diario</button>
         <button class="btn btn-sm btn-outline-dark" onclick="verInforme('acuerdos')">👁 Ver informe acuerdos</button>
@@ -341,6 +342,7 @@
 <script src="cartera_data.js" onerror="this.remove()"></script>
 <script src="cartera.js"></script>
 <script src="gestiones.js"></script>
+<script src="cartas.js"></script>
 <script src="parque.js"></script>
 </body>
 </html>

@@ -19,6 +19,7 @@ Cada compromiso de pago y cada próximo seguimiento se agenda como evento en el 
 |---|---|
 | `cartera.js` | Lógica de la vista Cartera (tabla por placa, acuerdos, agenda, informes, carga del Excel). |
 | `apps-script/Cartera.gs` + `apps-script/appsscript.json` | Backend de cartera (Sheets + Gmail + Calendar). |
+| `cartas.js` + `apps-script/Cartas.gs` | Cartas a afiliados por empresa (PDF, correo desde juridico@ y WhatsApp con el enlace). |
 | `index.html`, `app.js`, `styles.css` | Nueva pestaña “💰 Cartera”, modal de acuerdos y estilos. No cambia nada del módulo de vencimientos. |
 
 ---
@@ -86,6 +87,30 @@ Cada placa tiene el botón **📞 Gestión** (y la columna **Última gestión**,
 ### Estado de gestión por placa
 
 Cada placa tiene **Estado**: Activo, Notificado, Desvinculación o Radicado. Al elegir **Radicado** aparece el campo **N° radicado** (se marca en rojo mientras esté vacío). El estado se guarda en la pestaña *EstadosPlaca* de la hoja (con historial de cambios), **no se pierde al cargar un reporte nuevo**, se puede filtrar, y sale en los informes y en el CSV.
+
+### Cartas a afiliados (cruce de correspondencia por empresa) + WhatsApp
+
+Botón **✉️ Cartas a afiliados** en la vista Cartera. Cruza el reporte de cartera
+(placa, deuda, periodos, correo, celular) con el **parque automotor** (dirección y
+ciudad del propietario) y con la **plantilla Word de la empresa de afiliación**.
+
+**Instalar (una vez, con juridico@):**
+1. En el proyecto de Apps Script "SpecialCar Cartera": **Archivos (+) → Secuencia de comandos**, nombre `Cartas`, y pegar `apps-script/Cartas.gs`.
+2. Reemplazar también `Cartera.gs` y `appsscript.json` (permiso nuevo de Documentos de Google).
+3. Ejecutar `configurarTodo` (acepta el permiso nuevo) → en el registro aparece la carpeta **SpecialCar Cartera - Plantillas de cartas**.
+4. Subir a esa carpeta los 6 Word de preaviso (uno por empresa). El nombre del archivo debe decir la empresa: `PREAVISO_DESVINCULACION_SPECIAL_CAR_PREMIUM.docx`, `..._SPECIAL_CAR.docx`, `..._SPECIAL_CAR_EXPRESS.docx`, `..._LEGALITY.docx`, `..._RODANDO_EXPRESS.docx`, `..._RODANDO_EXPRESS_PLUS.docx`. Las plantillas NO van al repositorio (es público).
+5. Ejecutar `probarCarta`: crea la carta de una placa **sin enviarla** y deja el enlace en el registro para revisar cómo quedó.
+6. **Implementar → Gestionar implementaciones → editar → Nueva versión**.
+
+**Campos de la plantilla:** `«Fecha»` (28 de diciembre de 2026), `«Propietario»`, `«Placa»`, `«Direccion»`, `«Ciudad»` (del parque automotor). Para cambiar una carta basta reemplazar el Word en la carpeta: se vuelve a convertir solo.
+
+**Uso:**
+1. Elegir **periodos vencidos ≥** (por defecto 3) y, si se quiere, la empresa. El resumen muestra por empresa cuántas placas, la deuda y cuántas no tienen correo, dirección o celular.
+2. Por defecto se excluyen placas en Desvinculación/Radicado o con carta en los últimos 30 días.
+3. **✉️ Generar y enviar por correo**: crea el PDF con la plantilla de su empresa, lo guarda en *SpecialCar Cartera - Cartas enviadas/<Empresa>*, lo envía desde juridico@ al correo del afiliado (si no tiene en cartera, usa el del parque), lo registra en la pestaña **Cartas** y como gestión, y la placa pasa a **Notificado**.
+4. **💬 Siguiente WhatsApp**: abre WhatsApp con el mensaje y el enlace de la carta del siguiente afiliado; se envía con un clic y queda registrado. El texto se puede editar en *Texto del WhatsApp*.
+
+El PDF queda visible para quien tenga el enlace (necesario para que el afiliado lo abra desde WhatsApp). Para no compartir enlaces, poner `COMPARTIR_ENLACE: false` en `Cartas.gs` (el WhatsApp seguirá saliendo, pero el afiliado no podrá abrir el enlace). Para copiar cada carta a otra persona: `CC` en `Cartas.gs`.
 
 ### Si falla la descarga del portal
 
