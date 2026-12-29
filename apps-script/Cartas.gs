@@ -24,12 +24,13 @@
 const CARTAS = {
   CARPETA_PLANTILLAS: 'SpecialCar Cartera - Plantillas de cartas',
   CARPETA_ENVIADAS: 'SpecialCar Cartera - Cartas enviadas',
-  // Tipos de carta. El nombre del Word en la carpeta de plantillas dice el tipo y la empresa:
+  // Tipos de carta (hoy se usan preaviso y, si no hubo pago, terminación de mutuo acuerdo).
+  // El nombre del Word en la carpeta de plantillas dice el tipo y la empresa:
   //   PREAVISO DESVINCULACION <EMPRESA>.docx · AVISO DESVINCULACION <EMPRESA>.docx · TERMINACION MUTUO ACUERDO <EMPRESA>.docx
   TIPOS: {
     preaviso: { nombre: 'Preaviso de desvinculación', estado: 'notificado', asunto: 'Preaviso de desvinculación – vehículo de placa {placa} – {empresa}' },
     aviso:    { nombre: 'Aviso de desvinculación', estado: 'desvinculacion', asunto: 'Aviso de desvinculación – vehículo de placa {placa} – {empresa}' },
-    mutuo:    { nombre: 'Terminación de mutuo acuerdo', estado: '', asunto: 'Terminación del contrato de vinculación por mutuo acuerdo – vehículo de placa {placa} – {empresa}',
+    mutuo:    { nombre: 'Terminación de mutuo acuerdo', estado: 'desvinculacion', asunto: 'Terminación del contrato de vinculación por mutuo acuerdo – vehículo de placa {placa} – {empresa}',
                 pedirFirma: true }
   },
   // Dirección Territorial del Ministerio de Transporte de cada empresa («Territorial» en la carta de mutuo acuerdo)

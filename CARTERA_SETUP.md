@@ -104,8 +104,8 @@ ciudad del propietario) y con la **plantilla Word de la empresa de afiliación**
 
 **Tipos de carta** (el nombre del Word dice el tipo y la empresa):
 - `PREAVISO DESVINCULACION <EMPRESA>.docx` — primer aviso; la placa pasa a Notificado.
-- `AVISO DESVINCULACION <EMPRESA>.docx` — solo para placas con preaviso de hace N días (5 por defecto) cuya deuda no bajó desde el preaviso; la placa pasa a Desvinculación.
-- `TERMINACION MUTUO ACUERDO <EMPRESA>.docx` — documento para firmar con el propietario y radicar ante MinTransporte. Campos extra: `«Cedula»` (del propietario) y `«Territorial»` (Dirección Territorial de cada empresa, en `TERRITORIAL` de `Cartas.gs`; si falta queda una línea para llenar a mano).
+- (Opcional, hoy no se usa) `AVISO DESVINCULACION <EMPRESA>.docx`.
+- `TERMINACION MUTUO ACUERDO <EMPRESA>.docx` — paso siguiente al preaviso: solo para placas con preaviso de hace N días (5 por defecto) cuya deuda no bajó; la placa pasa a Desvinculación. Documento para firmar con el propietario y radicar ante MinTransporte. Campos extra: `«Cedula»` (del propietario) y `«Territorial»` (Dirección Territorial de cada empresa, en `TERRITORIAL` de `Cartas.gs`; si falta queda una línea para llenar a mano).
 
 **Campos de la plantilla:** `«Fecha»` (28 de diciembre de 2026), `«Propietario»`, `«Placa»`, `«Direccion»`, `«Ciudad»` (del parque automotor). Para cambiar una carta basta reemplazar el Word en la carpeta: se vuelve a convertir solo.
 
