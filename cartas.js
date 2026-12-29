@@ -106,6 +106,7 @@ async function abrirCartas(){
     document.getElementById('modalCarteraContenido').innerHTML=`<div class="cartas-aviso">${esc(msg)}</div>`; return;
   }
   seleccionPorDefecto(); renderCartas();
+  refrescarWa();
 }
 function cambiarFiltroCartas(campo,valor){
   _lsSet('sc_cartas_'+campo, campo==='todas'?(valor?'1':''):String(valor));
@@ -131,6 +132,7 @@ function renderCartas(){
   const scroll=(cont.querySelector('.cartas-tabla-wrap')||{}).scrollTop||0;
   cont.innerHTML=`
     <div class="cartas-tipos">${Object.keys(TIPOS_CARTA).map(t=>`<button class="cartas-tipo ${t===tipo?'activo':''}" onclick="cambiarFiltroCartas('tipo','${t}')" ${_cartasOcupado?'disabled':''}><b>${esc(TIPOS_CARTA[t].t)}</b>${TIPOS_CARTA[t].ayuda?`<span>${esc(TIPOS_CARTA[t].ayuda)}</span>`:''}</button>`).join('')}</div>
+    <div id="cartasWa" class="wa-panel"></div>
     <div class="cartas-filtros">
       ${tipo==='mutuo'
         ?`<label>Días desde el preaviso ≥ <input type="number" min="0" max="90" value="${f.dias}" onchange="cambiarFiltroCartas('dias',this.value)" class="cartas-num"></label><span class="td-sub">y sin pago (la deuda no bajó desde el preaviso)</span>`
@@ -154,6 +156,7 @@ function renderCartas(){
     </tbody></table></div>
     <div id="cartasProgreso" class="cartas-progreso">${esc(_cartasProgreso)}</div>`;
   const w=cont.querySelector('.cartas-tabla-wrap'); if(w) w.scrollTop=scroll;
+  renderPanelWa();
   renderPieCartas();
 }
 function filaCarta(r){
@@ -168,7 +171,7 @@ function filaCarta(r){
     <td class="num">${fmtCOP(r.valorVencido)}</td>
     <td>${c.direccion?esc(c.direccion)+(c.ciudad?`<div class="td-sub">${esc(c.ciudad)}</div>`:''):`<span class="warn">${c.enParque?'Sin dirección':'No está en el parque'}</span>`}</td>
     <td>${c.correo?esc(c.correo):'<span class="warn">Sin correo</span>'}<div class="td-sub">${tel?esc(c.celular):'<span class="warn">Sin celular válido</span>'}</div></td>
-    <td>${pre?`<div class="td-sub">Preaviso ${esc(fmtFechaHora(pre.fecha).slice(0,10))} (hace ${diasDesde(pre.fecha)} d) · deuda entonces ${fmtCOP(pre.valorDeuda)}</div>`:''}${u?`${tipo==='mutuo'?'Terminación ':''}${esc(fmtFechaHora(u.fecha).slice(0,10))}<div class="td-sub">${u.pdf?`<a href="${esc(u.pdf)}" target="_blank" rel="noopener">📄 PDF</a> · `:''}${u.enviadaCorreo?'✉️ enviada':'✉️ no enviada'} · ${u.whatsapp?'💬 enviado':'💬 pendiente'}</div>`:(pre?'':'<span class="td-sub">—</span>')}</td>
+    <td>${pre?`<div class="td-sub">Preaviso ${esc(fmtFechaHora(pre.fecha).slice(0,10))} (hace ${diasDesde(pre.fecha)} d) · deuda entonces ${fmtCOP(pre.valorDeuda)}</div>`:''}${u?`${tipo==='mutuo'?'Terminación ':''}${esc(fmtFechaHora(u.fecha).slice(0,10))}<div class="td-sub">${u.pdf?`<a href="${esc(u.pdf)}" target="_blank" rel="noopener">📄 PDF</a> · `:''}${u.enviadaCorreo?'✉️ enviada':'✉️ no enviada'} · ${textoWaCarta(u)}</div>`:(pre?'':'<span class="td-sub">—</span>')}</td>
     <td>${u&&u.pdf&&tel?`<button class="btn-notif btn-wa" onclick="whatsappCarta('${esc(u.id)}')" ${_cartasOcupado?'disabled':''} title="Abre WhatsApp con el mensaje y el enlace de la carta">💬</button>`:''}</td>
   </tr>`;
 }
@@ -179,7 +182,7 @@ function pendientesWhatsapp(){
     if(vistas.has(c.placa)) return false; vistas.add(c.placa);           // solo la más reciente de cada placa
     const r=cartera.registros.find(x=>x.placa===c.placa)||{};
     if(emp&&(r.empresa||c.empresa)!==emp) return false;
-    return c.pdf&&!c.whatsapp&&c.fecha&&diasDesde(c.fecha)<=DIAS_CARTA_RECIENTE&&telWhatsapp(c.celular||contactoCarta(r).celular);
+    return c.pdf&&!c.whatsapp&&!waPorCarta(c.id)&&c.fecha&&diasDesde(c.fecha)<=DIAS_CARTA_RECIENTE&&telWhatsapp(c.celular||contactoCarta(r).celular);
   });
 }
 // Orden: 1) generar la carta (PDF)  2) WhatsApp con el enlace  3) correo con el PDF
@@ -191,7 +194,8 @@ function pendientesCorreo(){
     if(emp&&(r.empresa||c.empresa)!==emp) return false;
     if(!c.pdf||c.enviadaCorreo||!c.fecha||diasDesde(c.fecha)>DIAS_CARTA_RECIENTE) return false;
     if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(c.correo||'').trim())) return false;
-    return !!c.whatsapp || !telWhatsapp(c.celular||contactoCarta(r).celular);   // primero el WhatsApp (salvo que no tenga celular)
+    const wa=waPorCarta(c.id);
+    return !!c.whatsapp || !telWhatsapp(c.celular||contactoCarta(r).celular) || (wa&&wa.estado==='error');   // primero el WhatsApp (salvo que no tenga celular o no tenga WhatsApp)
   });
 }
 function renderPieCartas(){
@@ -199,7 +203,8 @@ function renderPieCartas(){
   const n=_cartasSel.size, wa=pendientesWhatsapp().length, co=pendientesCorreo().length, ocup=_cartasOcupado;
   pie.innerHTML=`<button class="btn btn-outline-dark" onclick="cerrarModalCartera()" ${ocup?'disabled':''}>Cerrar</button>
     <button class="btn btn-dark" onclick="generarCartasSeleccion(false)" ${n&&!ocup?'':'disabled'} title="Crea la carta en PDF de cada placa seleccionada (todavía no envía nada)">1 · 📄 Generar cartas (${n})</button>
-    <button class="btn btn-wa" onclick="siguienteWhatsapp()" ${wa&&!ocup?'':'disabled'} title="Abre el WhatsApp del siguiente afiliado con el mensaje y el enlace de su carta">2 · 💬 Siguiente WhatsApp (${wa})</button>
+    <button class="btn btn-wa" onclick="encolarWhatsapp()" ${wa&&!ocup?'':'disabled'} title="El bot envía los WhatsApp solo, uno por uno, con el mensaje y el enlace de cada carta">2 · 🤖 Enviar WhatsApp automático (${wa})</button>
+    <button class="btn btn-outline-dark btn-wa-manual" onclick="siguienteWhatsapp()" ${wa&&!ocup?'':'disabled'} title="Abrir el siguiente WhatsApp manualmente en WhatsApp Web">💬 Manual</button>
     <button class="btn btn-dark" onclick="enviarCorreosCartas()" ${co&&!ocup?'':'disabled'} title="Envía la carta en PDF al correo de quienes ya recibieron el WhatsApp (o no tienen celular)">3 · ✉️ Enviar por correo (${co})</button>`;
 }
 async function enviarCorreosCartas(){
@@ -299,4 +304,110 @@ function siguienteWhatsapp(){
   const u=pendientesWhatsapp()[0];
   if(!u) return mostrarToast('No quedan WhatsApp pendientes en esta lista','info');
   whatsappCarta(u.id);
+}
+
+// =====================================================================
+// WhatsApp automático (bot en el PC de la oficina, ver whatsapp-bot/LEEME.md)
+// La página encola los mensajes en el backend; el bot los toma y los envía.
+// El QR para vincular el número lo publica el bot y se dibuja aquí.
+// =====================================================================
+let _wa=null, _waTimer=null, _waCargando=false, _waQrDibujado='';
+const URL_LIB_QR='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+function waPorCarta(id){ return (_wa&&_wa.porCarta&&_wa.porCarta[id])||null; }
+function textoWaCarta(u){
+  if(u.whatsapp) return '💬 enviado';
+  const w=waPorCarta(u.id);
+  if(w&&(w.estado==='pendiente'||w.estado==='enviando')) return '🤖 en cola del bot';
+  if(w&&w.estado==='error') return `<span class="warn" title="${esc(w.error)}">💬 ${esc(/no tiene WhatsApp/.test(w.error)?'no tiene WhatsApp':'error al enviar')}</span>`;
+  return '💬 pendiente';
+}
+function cargarLibQr(){
+  if(window.QRCode) return Promise.resolve();
+  return new Promise((ok,mal)=>{ const s=document.createElement('script'); s.src=URL_LIB_QR; s.onload=ok; s.onerror=()=>mal(new Error('no se pudo cargar el dibujo del QR')); document.head.appendChild(s); });
+}
+function ventanaCartasAbierta(){ const m=document.getElementById('modalCartera'); return !!(m&&m.classList.contains('modal-cartas')&&!m.classList.contains('hidden')); }
+async function refrescarWa(){
+  if(_waCargando||!ventanaCartasAbierta()) return;
+  _waCargando=true;
+  const firma=w=>w&&w.porCarta?Object.keys(w.porCarta).sort().map(k=>k+':'+w.porCarta[k].estado).join('|'):'';
+  const enviadosAntes=_wa&&_wa.cola?_wa.cola.enviado:null, firmaAntes=firma(_wa);
+  try{ _wa=await llamarBackendCartera({accion:'waEstado'}); }
+  catch(e){ _wa={error:e.message}; }
+  finally{ _waCargando=false; }
+  if(enviadosAntes!==null&&_wa.cola&&_wa.cola.enviado!==enviadosAntes){
+    // el bot envió algo: traer las marcas de WhatsApp de las cartas y las gestiones
+    try{ await cargarCarteraDesdeBackend(true); }catch(e){}
+    renderCartas();
+  } else if(firma(_wa)!==firmaAntes) renderCartas();          // cambió el estado de algún mensaje: redibujar las filas
+  else { renderPanelWa(); renderPieCartas(); }
+  clearTimeout(_waTimer);
+  if(ventanaCartasAbierta()){
+    const activo=_wa&&_wa.cola&&(_wa.cola.pendiente+_wa.cola.enviando)>0;
+    _waTimer=setTimeout(refrescarWa,(_wa&&_wa.bot==='qr'?4:activo?15:30)*1000);
+  }
+}
+function renderPanelWa(){
+  const el=document.getElementById('cartasWa'); if(!el) return;
+  const w=_wa;
+  if(!w){ el.innerHTML='<span class="td-sub">🤖 Consultando el bot de WhatsApp…</span>'; return; }
+  if(w.error){
+    el.className='wa-panel wa-error';
+    el.innerHTML=/accion desconocida/.test(w.error)?'🤖 WhatsApp automático: falta instalar <b>WhatsApp.gs</b> en el proyecto de juridico@ (ver CARTERA_SETUP.md).':`🤖 No se pudo consultar el bot: ${esc(w.error)}`;
+    return;
+  }
+  const c=w.cola||{}, cola=(c.pendiente||0)+(c.enviando||0);
+  const resumen=`En cola: <b>${cola}</b> · enviados hoy: <b>${c.enviadosHoy||0}</b> de ${w.tope} · horario ${esc(w.horario||'')}${c.error?` · <span class="warn">${c.error} con error</span>`:''}`;
+  if(w.bot==='conectado'){
+    el.className='wa-panel wa-ok';
+    el.innerHTML=`<div><b>🟢 WhatsApp automático conectado</b> · número +${esc(w.numero)}<div class="td-sub">${resumen}${!w.enHorario&&cola?' · fuera de horario: sigue enviando desde las '+esc(String(w.horario).split(' ')[0]):''}</div></div>
+      <div class="wa-acciones">${cola?'<button class="link-btn" onclick="cancelarColaWa()">Cancelar los pendientes</button> · ':''}<button class="link-btn" onclick="desvincularWa()">Desvincular número</button></div>`;
+    _waQrDibujado='';
+  } else if(w.bot==='qr'&&w.qr){
+    el.className='wa-panel wa-qr';
+    if(_waQrDibujado!==w.qr||!el.querySelector('#waQr canvas, #waQr img')){
+      el.innerHTML=`<div id="waQr" class="wa-qr-img"></div>
+        <div><b>🟡 Vincule el número de WhatsApp que enviará los mensajes</b>
+          <ol class="wa-pasos"><li>En el celular del <b>número dedicado</b>, abra WhatsApp.</li><li>Toque ⋮ (o Configuración) → <b>Dispositivos vinculados</b> → <b>Vincular un dispositivo</b>.</li><li>Escanee este código. Se renueva solo cada pocos segundos.</li></ol>
+          <div class="td-sub">${resumen}</div></div>`;
+      cargarLibQr().then(()=>{ const q=document.getElementById('waQr'); if(!q) return; q.innerHTML=''; new QRCode(q,{text:w.qr,width:200,height:200,correctLevel:QRCode.CorrectLevel.L}); _waQrDibujado=w.qr; })
+        .catch(e=>{ const q=document.getElementById('waQr'); if(q) q.textContent=e.message; });
+    }
+  } else if(w.bot==='apagado'){
+    el.className='wa-panel wa-apagado';
+    el.innerHTML=`<div><b>🔴 El bot de WhatsApp está apagado</b>${w.latido?' (última señal '+esc(fmtFechaHora(w.latido))+')':''}
+      <div class="td-sub">Abra <b>iniciar.bat</b> en el PC de la oficina (carpeta whatsapp-bot). Los mensajes que ponga en cola salen cuando se encienda. ${resumen}</div></div>`;
+    _waQrDibujado='';
+  } else {
+    el.className='wa-panel';
+    el.innerHTML=`<div><b>🟠 El bot se está conectando a WhatsApp…</b><div class="td-sub">${resumen}</div></div>`;
+  }
+}
+async function encolarWhatsapp(){
+  if(_cartasOcupado) return;
+  const lista=pendientesWhatsapp(); if(!lista.length) return;
+  const bot=_wa&&_wa.bot;
+  const aviso=bot==='conectado'?'':bot==='qr'?'\n\nOjo: el bot está esperando que vincule el número (código QR). Los mensajes saldrán cuando lo escanee.':'\n\nOjo: el bot está apagado. Los mensajes quedan en cola y salen cuando se encienda en el PC de la oficina.';
+  if(!confirm(`El bot enviará ${lista.length} WhatsApp con el mensaje y el enlace de cada carta, uno por uno (pausas de 30 a 90 segundos, máximo ${(_wa&&_wa.tope)||100} por día, de ${(_wa&&_wa.horario)||'7:00 a 19:00'}).${aviso}\n\n¿Continuar?`)) return;
+  const items=lista.map(u=>{ const r=cartera.registros.find(x=>x.placa===u.placa)||{};
+    return { placa:u.placa, nombre:r.nombre||u.nombre||'', empresa:r.empresa||u.empresa||'', telefono:telWhatsapp(u.celular||contactoCarta(r).celular), mensaje:textoWhatsappCarta(u,r), cartaId:u.id }; });
+  _cartasOcupado=true; renderPieCartas();
+  try{
+    const r=await llamarBackendCartera({accion:'waEncolar',items,usuario:CARTERA_CORREOS.cartera});
+    _wa=r.estado||_wa;
+    _cartasProgreso=`🤖 ${r.encolados} WhatsApp en la cola del bot.`+(r.omitidos&&r.omitidos.length?` ${r.omitidos.length} omitidos: `+r.omitidos.map(o=>`${o.placa} (${o.motivo})`).join('; '):'')+' Cuando salgan, sigue el paso 3 (correo).';
+    mostrarToast(`${r.encolados} WhatsApp en cola`,'success');
+  }catch(e){ mostrarToast('No se pudo poner en cola: '+e.message,'error'); }
+  finally{ _cartasOcupado=false; renderCartas(); _waCargando=false; refrescarWa(); }
+}
+async function cancelarColaWa(){
+  if(!confirm('¿Cancelar todos los WhatsApp que aún no han salido?')) return;
+  try{ const r=await llamarBackendCartera({accion:'waCancelar'}); _wa=r.estado||_wa; mostrarToast(`${r.cancelados} mensaje(s) cancelados`,'success'); }
+  catch(e){ mostrarToast(e.message,'error'); }
+  renderCartas();
+}
+async function desvincularWa(){
+  if(!confirm('¿Desvincular el número de WhatsApp del bot? Para volver a enviar habrá que escanear un código QR nuevo.')) return;
+  try{ await llamarBackendCartera({accion:'waDesvincular'}); mostrarToast('El bot cerrará la sesión en unos segundos','success'); }
+  catch(e){ mostrarToast(e.message,'error'); }
+  setTimeout(refrescarWa,5000);
 }

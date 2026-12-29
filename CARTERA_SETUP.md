@@ -117,6 +117,15 @@ ciudad del propietario) y con la **plantilla Word de la empresa de afiliación**
 
 El PDF queda visible para quien tenga el enlace (necesario para que el afiliado lo abra desde WhatsApp). Para no compartir enlaces, poner `COMPARTIR_ENLACE: false` en `Cartas.gs` (el WhatsApp seguirá saliendo, pero el afiliado no podrá abrir el enlace). Para copiar cada carta a otra persona: `CC` en `Cartas.gs`.
 
+### WhatsApp automático (bot)
+
+El paso **2 · 🤖 Enviar WhatsApp automático** pone los mensajes en la pestaña **ColaWhatsApp**; un bot que corre en un PC de la oficina los envía solo.
+1. En el proyecto de juridico@: **Archivos (+) → Secuencia de comandos** `WhatsApp` y pegar `apps-script/WhatsApp.gs`; reemplazar `Cartera.gs`; publicar versión nueva.
+2. En el PC: instalar Node.js LTS, copiar la carpeta `whatsapp-bot` y abrir `iniciar.bat` (pide la clave de la app la primera vez). Ver `whatsapp-bot/LEEME.md`.
+3. En la página → **Cartas a afiliados** aparece el **QR**: escanearlo con el celular del número dedicado (WhatsApp → Dispositivos vinculados).
+
+Envía uno por uno, con pausas de 30 a 90 s, máximo **100 por día**, de 7:00 a 19:00 (constante `WA` en `WhatsApp.gs`). Cada envío queda como gestión y marca la carta; después se usa el paso **3 · Enviar por correo**. No es la API oficial de WhatsApp: use un número dedicado (puede ser bloqueado si WhatsApp lo considera envío masivo).
+
 ### Si falla la descarga del portal
 
 El script entra al portal como lo haría una persona (correo y contraseña) y busca el botón de Excel del reporte. Si el portal cambia o el botón no se reconoce:
