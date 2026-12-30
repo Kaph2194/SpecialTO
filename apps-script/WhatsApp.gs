@@ -23,6 +23,7 @@ const WA = {
   PAUSA_MAX_SEG: 90,
   HORA_INICIO: 7,              // solo envía entre estas horas (Bogotá)
   HORA_FIN: 19,
+  MAX_ADJUNTO_MB: 8,           // el PDF de la carta va como archivo si pesa menos de esto
   MINUTOS_BOT_APAGADO: 3,      // sin latido en este tiempo = bot apagado
   MINUTOS_REINTENTO: 10        // un mensaje "enviando" sin respuesta vuelve a intentarse
 };
@@ -139,8 +140,20 @@ function botTomar_() {
     if (i < 0) return { ok: true, mensaje: null, motivo: 'cola vacía' };
     const f = filas[i];
     cola.h.getRange(i + 2, colWa_('Estado') + 1, 1, 3).setValues([['enviando', Number(f[colWa_('Intentos')]) + 1, new Date()]]);
-    return { ok: true, mensaje: { id: String(f[0]), placa: String(f[colWa_('Placa')]), telefono: String(f[colWa_('Teléfono')]), texto: String(f[colWa_('Mensaje')]) }, quedan: Math.max(0, c.pendiente - 1) };
+    const texto = String(f[colWa_('Mensaje')]);
+    return { ok: true, mensaje: { id: String(f[0]), placa: String(f[colWa_('Placa')]), telefono: String(f[colWa_('Teléfono')]), texto: texto, adjunto: adjuntoWa_(texto) }, quedan: Math.max(0, c.pendiente - 1) };
   } finally { lock.releaseLock(); }
+}
+
+/** El PDF de la carta (el enlace de Drive que va en el mensaje) para que el bot lo mande como archivo. null si no hay o falla. */
+function adjuntoWa_(texto) {
+  const m = String(texto || '').match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([-\w]{20,})/);
+  if (!m) return null;
+  try {
+    const b = DriveApp.getFileById(m[1]).getBlob();
+    if (b.getContentType() !== 'application/pdf' || b.getBytes().length > WA.MAX_ADJUNTO_MB * 1048576) return null;
+    return { nombre: b.getName(), mime: 'application/pdf', base64: Utilities.base64Encode(b.getBytes()) };
+  } catch (e) { console.warn('adjunto ' + m[1] + ': ' + e); return null; }
 }
 
 /** El bot reporta: { id, ok, error, reintentar } */

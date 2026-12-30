@@ -36,10 +36,19 @@ export async function procesarSiguiente({ sock, backend, pausaMin = 30, pausaMax
     // como una persona: "escribiendo…" unos segundos antes de enviar
     try { await sock.sendPresenceUpdate('composing', r.jid); } catch (e) {}
     await espera(azar(2, 6) * 1000);
-    await sock.sendMessage(r.jid, { text: m.texto });
+    let conArchivo = false;
+    if (m.adjunto && m.adjunto.base64) {
+      // el PDF de la carta como archivo, con el texto (y el enlace) como pie
+      try {
+        await sock.sendMessage(r.jid, { document: Buffer.from(m.adjunto.base64, 'base64'), mimetype: m.adjunto.mime || 'application/pdf',
+          fileName: m.adjunto.nombre || 'carta.pdf', caption: m.texto });
+        conArchivo = true;
+      } catch (e) { log('! ' + m.placa + ': no se pudo adjuntar el PDF (' + (e && e.message || e) + '), se envía solo el texto'); }
+    }
+    if (!conArchivo) await sock.sendMessage(r.jid, { text: m.texto });
     try { await sock.sendPresenceUpdate('paused', r.jid); } catch (e) {}
     await backend('botResultado', { id: m.id, ok: true });
-    log('✓ ' + m.placa + ' +' + tel + (t.quedan ? ' (quedan ' + t.quedan + ')' : ''));
+    log('✓ ' + m.placa + ' +' + tel + (conArchivo ? ' con PDF' : '') + (t.quedan ? ' (quedan ' + t.quedan + ')' : ''));
     return { enviado: true, esperarSeg: azar(pausaMin, pausaMax), motivo: 'enviado' };
   } catch (e) {
     const msg = String(e && e.message || e);
