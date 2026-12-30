@@ -126,12 +126,16 @@ function botTomar_() {
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try {
     const cola = filasCola_(), filas = cola.filas, c = contarCola_(filas), hora = horaWa_();
-    if (hora < WA.HORA_INICIO || hora >= WA.HORA_FIN) return { ok: true, mensaje: null, motivo: 'fuera de horario (' + WA.HORA_INICIO + ' a ' + WA.HORA_FIN + ')' };
+    // Fuera de horario solo salen los mensajes de PRUEBA (a números internos, ver probarEnvioCartas)
+    const enHorario = hora >= WA.HORA_INICIO && hora < WA.HORA_FIN, esPrueba = f => String(f[colWa_('Usuario')]) === 'PRUEBA';
+    if (!enHorario && !filas.some(f => esPrueba(f) && String(f[colWa_('Estado')]) === 'pendiente'))
+      return { ok: true, mensaje: null, motivo: 'fuera de horario (' + WA.HORA_INICIO + ' a ' + WA.HORA_FIN + ')' };
     if (c.enviadosHoy >= WA.TOPE_DIARIO) return { ok: true, mensaje: null, motivo: 'tope diario de ' + WA.TOPE_DIARIO + ' alcanzado' };
     const ahora = Date.now();
     let i = filas.findIndex(f => String(f[colWa_('Estado')]) === 'enviando' && f[colWa_('Tomado')] instanceof Date &&
       ahora - f[colWa_('Tomado')].getTime() > WA.MINUTOS_REINTENTO * 60000 && Number(f[colWa_('Intentos')]) < 3);
-    if (i < 0) i = filas.findIndex(f => String(f[colWa_('Estado')]) === 'pendiente');
+    if (!enHorario) i = -1;
+    if (i < 0) i = filas.findIndex(f => String(f[colWa_('Estado')]) === 'pendiente' && (enHorario || esPrueba(f)));
     if (i < 0) return { ok: true, mensaje: null, motivo: 'cola vacía' };
     const f = filas[i];
     cola.h.getRange(i + 2, colWa_('Estado') + 1, 1, 3).setValues([['enviando', Number(f[colWa_('Intentos')]) + 1, new Date()]]);
@@ -157,7 +161,7 @@ function botResultado_(p) {
       cola.h.getRange(r, colWa_('Error') + 1).setValue(String(p.error || 'error'));
     }
   } finally { lock.releaseLock(); }
-  if (p.ok) {
+  if (p.ok && String(fila[colWa_('Usuario')]) !== 'PRUEBA') {
     const cartaId = String(fila[colWa_('Carta')] || ''), tel = String(fila[colWa_('Teléfono')]);
     if (cartaId) { try { marcarWhatsappCarta_({ id: cartaId }); } catch (e) { console.warn('carta ' + cartaId, e); } }
     guardarGestion_({ id: 'GW' + fila[0], fecha: new Date().toISOString(), placa: String(fila[colWa_('Placa')]), nombre: fila[colWa_('Afiliado')], empresa: fila[colWa_('Empresa')],
@@ -166,4 +170,32 @@ function botResultado_(p) {
   }
   tocarVersion_();
   return { ok: true };
+}
+
+/**
+ * PRUEBA de envío (para ejecutar desde el editor): genera la carta real de 2 placas, pero la envía
+ * SOLO a un número y un correo internos — nunca al afiliado. No queda como gestión ni en la pestaña Cartas.
+ * Los WhatsApp de prueba salen aunque sea fuera de horario.
+ */
+function probarEnvioCartas() {
+  const TIPO = 'requerimiento', TELEFONO = '3134911448', CORREO = CONFIG.CORREO_CARTERA, CUANTAS = 2;
+  const pl = plantillas_(), contactos = contactosParque_(), vistas = {}, items = [];
+  const regs = leerCartera_().filter(r => r.periodosVencidos >= 3 && (r.celular || (contactos[r.placa] || {}).celular));
+  regs.forEach(r => { if (items.length < CUANTAS && !vistas[r.empresa] && pl[clavePlantilla_(pl, TIPO, r.empresa)]) { vistas[r.empresa] = 1; items.push(r); } });
+  const T = CARTAS.TIPOS[TIPO], adjuntos = [], cola = [];
+  items.forEach(r => {
+    const pdf = crearPdfCarta_(r, contactos[r.placa] || {}, docPlantilla_(pl[clavePlantilla_(pl, TIPO, r.empresa)]), TIPO);
+    pdf.archivo.setName('PRUEBA - ' + pdf.archivo.getName());
+    adjuntos.push(pdf.blob);
+    const nombre = titulo_(String(r.nombre || '').split(/\s+/).slice(0, 2).join(' '));
+    cola.push({ placa: r.placa, nombre: r.nombre, empresa: r.empresa, telefono: TELEFONO,
+      mensaje: '[PRUEBA - este mensaje iría a ' + (r.celular || (contactos[r.placa] || {}).celular) + ']\n\nCordial saludo, ' + nombre + '.\n\nLe escribimos de COLREC – Consorcio Legal de Recaudo, en nombre de ' + r.empresa +
+        ', respecto al vehículo de placa ' + r.placa + '. Le enviamos el requerimiento prejurídico de pago por ' + cop_(r.valorVencido) + ' (' + r.periodosVencidos + ' periodo(s) vencido(s)). Puede verlo aquí:\n' +
+        pdf.archivo.getUrl() + '\n\nCuenta con cinco (5) días hábiles para realizar el pago o presentar una propuesta de pago por escrito.\n\nCOLREC – Consorcio Legal de Recaudo' });
+  });
+  const e = waEncolar_({ items: cola, usuario: 'PRUEBA' });
+  MailApp.sendEmail(CORREO, '[PRUEBA] ' + T.asunto.replace('{placa}', items.map(r => r.placa).join(', ')).replace('{empresa}', 'varias'),
+    'Prueba', { htmlBody: '<p style="font:13px Arial;color:#991b1b"><b>PRUEBA</b> — así le llegaría el correo a cada afiliado (no se envió a ellos).</p>' + items.map(r => cuerpoCorreoCarta_(r, TIPO)).join('<hr>'),
+      name: T.remitente || CONFIG.NOMBRE_REMITENTE, attachments: adjuntos });
+  console.log('Prueba: ' + items.map(r => r.placa + ' (' + r.empresa + ')').join(', ') + ' · WhatsApp en cola para ' + TELEFONO + ': ' + e.encolados + ' · correo a ' + CORREO);
 }
