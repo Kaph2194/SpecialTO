@@ -15,7 +15,7 @@ import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { crearBackend, procesarSiguiente, espera } from './envio.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ARCHIVO_CONFIG = path.join(DIR, 'config.json');
 const CARPETA_SESION = path.join(DIR, 'sesion');

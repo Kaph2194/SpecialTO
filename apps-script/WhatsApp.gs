@@ -190,8 +190,12 @@ function botResultado_(p) {
  * SOLO a un número y un correo internos — nunca al afiliado. No queda como gestión ni en la pestaña Cartas.
  * Los WhatsApp de prueba salen aunque sea fuera de horario.
  */
-function probarEnvioCartas() {
-  const TIPO = 'requerimiento', TELEFONO = '3134911448', CORREO = CONFIG.CORREO_CARTERA, CUANTAS = 2;
+function probarEnvioCartas(telefono, correo) {
+  // destino de la prueba: argumentos, o propiedades PRUEBA_TELEFONO / PRUEBA_CORREO, o los valores por defecto
+  const pr = PropertiesService.getScriptProperties();
+  const TIPO = 'requerimiento', CUANTAS = 2,
+    TELEFONO = String(telefono || pr.getProperty('PRUEBA_TELEFONO') || '3134911448'),
+    CORREO = String(correo || pr.getProperty('PRUEBA_CORREO') || CONFIG.CORREO_CARTERA);
   const pl = plantillas_(), contactos = contactosParque_(), vistas = {}, items = [];
   const regs = leerCartera_().filter(r => r.periodosVencidos >= 3 && (r.celular || (contactos[r.placa] || {}).celular));
   regs.forEach(r => { if (items.length < CUANTAS && !vistas[r.empresa] && pl[clavePlantilla_(pl, TIPO, r.empresa)]) { vistas[r.empresa] = 1; items.push(r); } });
